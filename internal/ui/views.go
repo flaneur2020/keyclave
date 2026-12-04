@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -18,30 +19,42 @@ import (
 	"github.com/sshbuddy/sshbuddy/internal/sshconfig"
 )
 
-// AppUI holds reactive presentation state for SSHBuddy's modernized mygo/ui interface.
-// Its View method can be hosted in a live mygo.Window or tested headlessly with ui.NewTester.
+// AppUI holds presentation state for SSHBuddy's dense, utilitarian desktop workspace.
 type AppUI struct {
 	svc   *app.Service
 	modal *ModalVerifier
 
 	// Navigation & appearance
-	navSection string
-	themeMode  int // 0 = System, 1 = Light, 2 = Dark
+	activeTab string // "keys", "config", "activity", "health"
+	darkMode  bool
+	themeInit bool
 
-	// Keys master-detail state
-	keySearch     string
-	selectedKeyID string
+	// Master-detail key selection
+	// selectedKind: "managed" or "local"
+	selectedKind string
+	selectedRef  string // managed key ID or local file path
+	keySearch    string
+	searchHandle ui.Handle
 
-	showGenModal  bool
-	genName       string
-	genComment    string
-	genBackend    string
-	genAlgorithm  string
-	genPolicyMode string
-	genTTL        string
-	genPIN        string
-	genError      string
+	// Loading / transient error state
+	loadingMu   sync.Mutex
+	isLoading   bool
+	bannerError string
 
+	// Generate Key Modal
+	showGenModal   bool
+	genName        string
+	genComment     string
+	genBackend     string
+	genAlgorithm   string
+	genPolicyMode  string
+	genTTL         string
+	genPIN         string
+	genPINConfirm  string
+	genAutoLoad    bool
+	genError       string
+
+	// Import Key Modal
 	showImportModal  bool
 	importPath       string
 	importName       string
@@ -51,29 +64,38 @@ type AppUI struct {
 	importDeleteSrc  bool
 	importError      string
 
-	confirmDeleteOpen bool
-	deleteTargetID    string
-	deleteTargetName  string
+	// Typed-name Delete Confirmation Modal
+	showDeleteModal  bool
+	deleteKind       string // "managed" or "local"
+	deleteRef        string
+	deleteTargetName string
+	deleteConfirmTxt string
+	deleteError      string
 
-	gitModalOpen bool
+	// Git Signing Modal
+	showGitModal bool
 	gitTargetKey config.KeyMetadata
 
-	// Hosts view state
-	showHostModal   bool
-	hostEditID      string
-	hostPattern     string
-	hostName        string
-	hostUser        string
-	hostPort        string
-	hostKeyLabel    string
-	hostForward     bool
-	hostError       string
-	showPreviewOpen bool
-	previewMain     string
-	previewHosts    string
-	previewDefault  string
+	// SSH Config Tab state
+	configMode      int // 0 = Structured, 1 = Raw Config
+	rawConfigText   string
+	rawConfigLoaded bool
+	rawConfigDirty  bool
+	rawConfigErr    string
+	showHostsConf   bool
+	hostsConfText   string
 
-	// Activity filter state: 0 = All, 1 = Approved, 2 = Cached, 3 = Blocked
+	showHostModal bool
+	hostEditID    string
+	hostPattern   string
+	hostName      string
+	hostUser      string
+	hostPort      string
+	hostKeyLabel  string
+	hostForward   bool
+	hostError     string
+
+	// Activity filter: 0 = All, 1 = Approved, 2 = Cached, 3 = Blocked
 	activityFilter int
 
 	// Verification modal state
@@ -85,26 +107,28 @@ type AppUI struct {
 	doctorMu     sync.Mutex
 	doctorReport *app.DoctorReport
 
-	// Settings editable state
+	// Preferences draft
 	settingsLoaded bool
 	cfgDraft       config.AppConfig
 	timeoutDraft   string
 
-	// Background status toast
+	// Async toast
 	statusMu     sync.Mutex
 	statusToast  string
 	onInvalidate func()
 }
 
-// NewAppUI constructs the modernized native UI view model for svc.
+// NewAppUI constructs the redesigned developer utility UI view model.
 func NewAppUI(svc *app.Service, modal *ModalVerifier) *AppUI {
 	u := &AppUI{
 		svc:              svc,
 		modal:            modal,
-		navSection:       "keys",
-		themeMode:        0,
+		activeTab:        "keys",
+		darkMode:         true,
+		themeInit:        true,
 		genPolicyMode:    string(config.ApprovalAlways),
 		genTTL:           "300",
+		genAutoLoad:      true,
 		importPolicyMode: string(config.ApprovalAlways),
 		hostPort:         "22",
 	}
@@ -112,9 +136,10 @@ func NewAppUI(svc *app.Service, modal *ModalVerifier) *AppUI {
 	return u
 }
 
-// SetThemeMode sets the appearance override (0 = System, 1 = Light, 2 = Dark).
-func (u *AppUI) SetThemeMode(mode int) {
-	u.themeMode = mode
+// SetDarkMode switches between dark (default) and light Zinc monochrome themes.
+func (u *AppUI) SetDarkMode(dark bool) {
+	u.darkMode = dark
+	u.themeInit = true
 }
 
 // SetInvalidateCallback installs a callback used to request a frame redraw after async work.
@@ -122,7 +147,7 @@ func (u *AppUI) SetInvalidateCallback(fn func()) {
 	u.onInvalidate = fn
 }
 
-// SetFprintBanner displays or clears a transient fingerprint prompt banner on Linux.
+// SetFprintBanner displays or clears a transient fingerprint prompt notice on Linux.
 func (u *AppUI) SetFprintBanner(msg string) {
 	u.fprintBannerMu.Lock()
 	u.fprintBanner = msg
@@ -132,15 +157,26 @@ func (u *AppUI) SetFprintBanner(msg string) {
 	}
 }
 
-// RefreshDoctor refreshes system diagnostics.
+// RefreshDoctor refreshes filesystem, backend, verifier, and ~/.ssh/config diagnostics.
 func (u *AppUI) RefreshDoctor() {
+	u.loadingMu.Lock()
+	u.isLoading = true
+	u.loadingMu.Unlock()
+
 	rep, err := u.svc.Doctor(context.Background())
+
+	u.loadingMu.Lock()
+	u.isLoading = false
 	if err != nil {
-		return
+		u.bannerError = "Diagnostics failed: " + err.Error()
 	}
-	u.doctorMu.Lock()
-	u.doctorReport = rep
-	u.doctorMu.Unlock()
+	u.loadingMu.Unlock()
+
+	if err == nil {
+		u.doctorMu.Lock()
+		u.doctorReport = rep
+		u.doctorMu.Unlock()
+	}
 	if u.onInvalidate != nil {
 		u.onInvalidate()
 	}
@@ -161,20 +197,17 @@ func (u *AppUI) postToast(msg string) {
 	}
 }
 
-func (u *AppUI) effectiveDark(c *ui.Context) bool {
-	switch u.themeMode {
-	case 1:
-		return false
-	case 2:
-		return true
-	default:
-		return c.Theme().Dark
+func (u *AppUI) setError(msg string) {
+	u.loadingMu.Lock()
+	u.bannerError = msg
+	u.loadingMu.Unlock()
+	if u.onInvalidate != nil {
+		u.onInvalidate()
 	}
 }
 
-// View renders one frame of the modernized SSHBuddy desktop application.
+// View renders one frame of the SSHBuddy developer desktop utility.
 func (u *AppUI) View(c *ui.Context) {
-	// Flush any pending toast from background goroutines.
 	u.statusMu.Lock()
 	pendingToast := u.statusToast
 	u.statusToast = ""
@@ -183,285 +216,277 @@ func (u *AppUI) View(c *ui.Context) {
 		c.Toast(pendingToast)
 	}
 
-	dark := u.effectiveDark(c)
-	customTheme := buildCustomTheme(dark)
+	if !u.themeInit {
+		u.darkMode = c.Theme().Dark
+		u.themeInit = true
+	}
+
+	// Keyboard shortcuts: Cmd/Ctrl+K focuses search, Esc closes modals.
+	c.OnWindowShortcut(ui.Cmd, ui.KeyK, func() {
+		u.activeTab = "keys"
+		c.Resolve(u.searchHandle).Focus()
+	})
+	c.OnWindowShortcut(0, ui.KeyEscape, func() {
+		if u.showDeleteModal {
+			u.showDeleteModal = false
+		} else if u.showGenModal {
+			u.showGenModal = false
+		} else if u.showImportModal {
+			u.showImportModal = false
+		} else if u.showHostModal {
+			u.showHostModal = false
+		} else if u.showGitModal {
+			u.showGitModal = false
+		} else if u.showHostsConf {
+			u.showHostsConf = false
+		}
+	})
+
+	th := buildZincTheme(u.darkMode)
 	p := lightPalette()
-	if dark {
+	if u.darkMode {
 		p = darkPalette()
 	}
 
-	ui.Themed(c, customTheme).Fill().Children(func() {
-		u.renderShell(c, p)
-		u.renderGenerateModal(c, p)
-		u.renderImportModal(c, p)
-		u.renderHostModal(c, p)
-		u.renderPreviewModal(c, p)
-		u.renderGitModal(c, p)
-		u.renderVerifyModal(c, p)
+	ui.Themed(c, th).Fill().Children(func() {
+		ui.Column(c).Fill().Background(p.Canvas).Children(func() {
+			u.renderTopStatusBar(c, p)
+			u.renderErrorAndFprintBanners(c, p)
 
-		// Delete key confirmation alert
-		switch ui.AlertDialog(
-			c,
-			&u.confirmDeleteOpen,
-			"Delete SSH Key?",
-			fmt.Sprintf("Permanently remove '%s' from its hardware/keyring backend? Hardware-backed keys cannot be recovered.", u.deleteTargetName),
-			"Cancel",
-			"Delete Key",
-		) {
-		case 1:
-			id := u.deleteTargetID
-			if err := u.svc.DeleteKey(context.Background(), id); err != nil {
-				c.Toast("Delete failed: " + err.Error())
-			} else {
-				if u.selectedKeyID == id {
-					u.selectedKeyID = ""
-				}
-				c.Toast("Deleted key " + u.deleteTargetName)
-			}
-		}
-	})
-}
-
-func (u *AppUI) renderShell(c *ui.Context, p palette) {
-	status := u.svc.Status()
-	tb := c.TitleBar()
-	sidebarTopPad := float32(18)
-	if tb.Bottom > 0 {
-		sidebarTopPad = tb.Bottom + 10
-	}
-
-	sidebarBg := p.Sidebar
-	if c.Vibrancy() {
-		sidebarBg = p.Sidebar.Alpha(0.62)
-	}
-
-	ui.Row(c).Fill().Background(p.Canvas).Children(func() {
-		// Left Navigation Rail
-		ui.Column(c).
-			Width(240).
-			FillHeight().
-			Background(sidebarBg).
-			BorderColor(p.Border).
-			BorderWidth(0, 1, 0, 0).
-			Padding(sidebarTopPad, 14, 14, 14).
-			Gap(14).
-			Children(func() {
-				// Brand Header (acts as window drag region)
-				ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).DragWindow().Children(func() {
-					ui.Box(c).
-						Width(34).
-						Height(34).
-						Radius(10).
-						Gradient(p.Accent, p.AccentEnd, 135).
-						Center().
-						Shadow(0, 3, 10, 0, p.Accent.Alpha(0.35)).
-						Children(func() {
-							ui.Icon(c, iconShieldKey).FontSize(18).TextColor(p.AccentText)
-						})
-					ui.Column(c).Gap(1).Children(func() {
-						ui.Text(c, "SSHBuddy").FontSize(16).FontWeight(700).TextColor(p.Text)
-						ui.Text(c, "Hardware SSH Vault").FontSize(11).TextColor(p.TextMuted)
-					})
-				})
-
-				// Live Agent Status Pill
-				agentDotCol := p.Danger
-				agentBg := p.DangerSoft
-				agentLabel := "Agent Stopped"
-				if status.AgentRunning {
-					agentDotCol = p.Success
-					agentBg = p.SuccessSoft
-					agentLabel = "Agent Active"
-				}
-				ui.Row(c).
-					FillWidth().
-					Padding(8, 10).
-					Gap(8).
-					Radius(9).
-					Background(agentBg).
-					Border(1, agentDotCol.Alpha(0.28)).
-					AlignItems(ui.Center).
-					Children(func() {
-						statusDot(c, agentDotCol, 8)
-						ui.Column(c).Gap(1).Grow(1).Children(func() {
-							ui.Text(c, agentLabel).FontSize(12).FontWeight(600).TextColor(agentDotCol)
-							ui.Text(c, fmt.Sprintf("%d keys · %d hosts", status.KeyCount, status.HostCount)).FontSize(10).TextColor(p.TextSecondary)
-						})
-					})
-
-				// Navigation items
-				ui.Column(c).FillWidth().Gap(4).Grow(1).Children(func() {
-					ui.Text(c, "WORKSPACE").FontSize(10).FontWeight(600).LetterSpacing(0.8).TextColor(p.TextMuted).Padding(4, 8, 2, 8)
-					u.navItem(c, p, "keys", iconKey, "SSH Keys", strconv.Itoa(status.KeyCount))
-					u.navItem(c, p, "hosts", iconServer, "SSH Hosts & Config", strconv.Itoa(status.HostCount))
-					u.navItem(c, p, "activity", iconActivity, "Signing Activity", "")
-					u.navItem(c, p, "settings", iconSettings, "Health & Settings", "")
-				})
-
-				// Lock cached approvals button
-				if status.CachedApprovals > 0 {
-					ui.ButtonBase(c).
-						FillWidth().
-						Padding(9, 12).
-						Radius(9).
-						Background(p.WarningSoft).
-						Border(1, p.Warning.Alpha(0.35)).
-						Cursor(ui.CursorPointer).
-						OnClick(func() {
-							u.svc.LockAll()
-							c.Toast("Locked: cleared all cached approvals")
-						}).
-						Children(func() {
-							ui.Row(c).FillWidth().Center().Gap(7).Children(func() {
-								ui.Icon(c, iconLock).FontSize(13).TextColor(p.Warning)
-								ui.Text(c, fmt.Sprintf("Lock %d Cached", status.CachedApprovals)).FontSize(12).FontWeight(600).TextColor(p.Warning)
-							})
-						})
-				}
-
-				ui.Divider(c)
-
-				// Theme switcher + version
-				ui.Column(c).FillWidth().Gap(8).Children(func() {
-					ui.Segmented(c, &u.themeMode, "Auto", "Light", "Dark").FillEqually()
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-						ui.Text(c, fmt.Sprintf("v%s", status.Version)).FontSize(11).TextColor(p.TextMuted)
-						ui.Spacer(c)
-						ui.Text(c, fmt.Sprintf("%s/%s", status.OS, status.Arch)).FontSize(11).TextColor(p.TextMuted)
-					})
-				})
-			})
-
-		// Main Content Area
-		contentTopPad := float32(18)
-		if tb.Height > 0 && tb.Right > 0 {
-			contentTopPad = tb.Height + 6
-		}
-		ui.Column(c).
-			Grow(1).
-			FillHeight().
-			Padding(contentTopPad, 24, 20, 24).
-			Gap(16).
-			Children(func() {
-				// Optional fprintd live banner
-				u.fprintBannerMu.Lock()
-				fpMsg := u.fprintBanner
-				u.fprintBannerMu.Unlock()
-				if fpMsg != "" {
-					ui.Row(c).
-						FillWidth().
-						Padding(10, 14).
-						Gap(10).
-						Radius(10).
-						Gradient(p.Accent, p.AccentEnd, 90).
-						AlignItems(ui.Center).
-						Children(func() {
-							ui.Icon(c, iconFingerprint).FontSize(18).TextColor(p.AccentText)
-							ui.Text(c, fpMsg).FontSize(13).FontWeight(600).TextColor(p.AccentText)
-						})
-				}
-
-				switch u.navSection {
-				case "hosts":
-					u.viewHosts(c, p)
+			ui.Box(c).FillWidth().Grow(1).Children(func() {
+				switch u.activeTab {
+				case "config":
+					u.viewSSHConfig(c, p)
 				case "activity":
 					u.viewActivity(c, p)
-				case "settings":
-					u.viewSettings(c, p)
+				case "health":
+					u.viewHealth(c, p)
 				default:
-					u.viewKeys(c, p)
+					u.viewKeysSplit(c, p)
 				}
 			})
+		})
+
+		u.renderGenerateModal(c, p)
+		u.renderImportModal(c, p)
+		u.renderDeleteModal(c, p)
+		u.renderHostModal(c, p)
+		u.renderGitModal(c, p)
+		u.renderHostsConfModal(c, p)
+		u.renderVerifyModal(c, p)
 	})
 }
 
-func (u *AppUI) navItem(c *ui.Context, p palette, id string, icon *ui.SVG, label, count string) {
-	selected := u.navSection == id
-	bg := ui.Transparent
-	fg := p.TextSecondary
-	iconCol := p.TextMuted
-	if selected {
-		bg = p.AccentSoft
-		fg = p.Accent
-		iconCol = p.Accent
+func (u *AppUI) renderTopStatusBar(c *ui.Context, p palette) {
+	status := u.svc.Status()
+	tb := c.TitleBar()
+	leftPad := float32(12)
+	if tb.Left > 0 {
+		leftPad = tb.Left + 8
+	}
+	rightPad := float32(12)
+	if tb.Right > 0 {
+		rightPad = tb.Right + 8
+	}
+	barHeight := float32(38)
+	if tb.Height > barHeight {
+		barHeight = tb.Height
 	}
 
-	btn := ui.ButtonBase(c).
-		Key("nav-" + id).
+	u.loadingMu.Lock()
+	loading := u.isLoading
+	u.loadingMu.Unlock()
+
+	ui.Row(c).
 		FillWidth().
-		Padding(9, 10).
-		Radius(9).
-		Background(bg).
+		Height(barHeight).
+		Padding(0, rightPad, 0, leftPad).
+		Background(p.Surface).
+		BorderColor(p.Border).
+		BorderWidth(0, 0, 1, 0).
+		AlignItems(ui.Center).
+		Gap(10).
+		DragWindow().
+		Children(func() {
+			// Compact brand mark + workspace tabs
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, iconShield).FontSize(14).TextColor(p.Text)
+				ui.Text(c, "SSHBuddy").FontSize(12.5).FontWeight(600).TextColor(p.Text)
+			})
+
+			vHairline(c, p, 16)
+
+			ui.Row(c).FillHeight().Gap(2).AlignItems(ui.Center).Children(func() {
+				u.topTab(c, p, "keys", "Keys")
+				u.topTab(c, p, "config", "SSH Config")
+				u.topTab(c, p, "activity", "Activity")
+				u.topTab(c, p, "health", "Health")
+			})
+
+			ui.Spacer(c)
+
+			// Right status readout: ~/.ssh path · agent status · utility icons
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				if loading {
+					ui.Spinner(c).Width(13).Height(13)
+				}
+
+				// ~/.ssh directory indicator
+				ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, iconFolder).FontSize(12).TextColor(p.TextSubtle)
+					ui.Text(c, shortenHome(u.svc.Paths().SSHDir, u.svc.Paths().HomeDir)).
+						Font(monoFontFamily).FontSize(11).TextColor(p.TextMuted)
+				})
+
+				vHairline(c, p, 14)
+
+				// Agent status readout
+				if status.AgentRunning {
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+						dot(c, p.Success, 7)
+						ui.Textf(c, "ssh-agent · %d loaded", status.LoadedKeyCount).
+							FontSize(11.5).FontFeatures("tnum").TextColor(p.TextMuted)
+					})
+				} else {
+					btn := ui.ButtonBase(c).
+						Key("topbar-start-agent").
+						Padding(2, 7).
+						Radius(4).
+						Background(p.DangerSubtle).
+						Border(1, p.Danger.Alpha(0.4)).
+						Cursor(ui.CursorPointer)
+					if btn.Clicked() {
+						if err := u.svc.Start(context.Background()); err != nil {
+							u.setError("Failed to start ssh-agent: " + err.Error())
+						} else {
+							u.setError("")
+							c.Toast("SSHBuddy agent started")
+						}
+					}
+					btn.Children(func() {
+						ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+							dot(c, p.Danger, 7)
+							ui.Text(c, "ssh-agent stopped · Start").FontSize(11).FontWeight(500).TextColor(p.Danger)
+						})
+					})
+				}
+
+				if status.CachedApprovals > 0 {
+					vHairline(c, p, 14)
+					iconButton(c, p, "topbar-lock", iconLock, fmt.Sprintf("Lock %d cached approval(s)", status.CachedApprovals), p.Warning, func() {
+						u.svc.LockAll()
+						c.Toast("Cleared all cached approvals")
+					})
+				}
+
+				vHairline(c, p, 14)
+
+				themeIcon := iconSun
+				themeTip := "Switch to light theme"
+				if !u.darkMode {
+					themeIcon = iconMoon
+					themeTip = "Switch to dark theme"
+				}
+				iconButton(c, p, "topbar-theme", themeIcon, themeTip, p.TextMuted, func() {
+					u.darkMode = !u.darkMode
+				})
+
+				iconButton(c, p, "topbar-refresh", iconRefresh, "Refresh keys, agent & ~/.ssh/config", p.TextMuted, func() {
+					u.RefreshDoctor()
+					u.rawConfigLoaded = false
+					c.Toast("Refreshed")
+				})
+			})
+		})
+}
+
+func (u *AppUI) topTab(c *ui.Context, p palette, id, label string) {
+	active := u.activeTab == id
+	fg := p.TextMuted
+	if active {
+		fg = p.Text
+	}
+	btn := ui.ButtonBase(c).
+		Key("tab-" + id).
+		FillHeight().
+		Padding(0, 10).
 		Cursor(ui.CursorPointer)
-	if !selected && btn.Hovered() {
-		btn.Background(p.CardHover.Alpha(0.6))
+	if !active && btn.Hovered() {
+		fg = p.Text
+	}
+	if active {
+		btn.BorderColor(p.Accent).BorderWidth(0, 0, 2, 0)
 	}
 	if btn.Clicked() {
-		u.navSection = id
+		u.activeTab = id
+		if id == "config" && !u.rawConfigLoaded {
+			u.loadRawConfig()
+		}
 	}
 	btn.Children(func() {
-		ui.Row(c).FillWidth().Gap(9).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon).FontSize(15).TextColor(iconCol)
-			ui.Text(c, label).FontSize(13).FontWeight(func() int {
-				if selected {
+		ui.Box(c).FillHeight().Center().Children(func() {
+			ui.Text(c, label).FontSize(12.5).FontWeight(func() int {
+				if active {
 					return 600
 				}
 				return 500
-			}()).TextColor(fg).Grow(1)
-			if count != "" {
-				badgeBg := p.Border.Alpha(0.6)
-				badgeFg := p.TextSecondary
-				if selected {
-					badgeBg = p.Accent.Alpha(0.22)
-					badgeFg = p.Accent
-				}
-				ui.Box(c).Padding(1, 7).Radius(999).Background(badgeBg).Children(func() {
-					ui.Text(c, count).FontSize(11).FontWeight(600).TextColor(badgeFg)
-				})
-			}
+			}()).TextColor(fg)
 		})
 	})
 }
 
-func (u *AppUI) viewKeys(c *ui.Context, p palette) {
-	keys := u.svc.Keys()
-	hosts := u.svc.Hosts()
-	status := u.svc.Status()
-	recentAudit := u.svc.AuditRecent(50)
-
-	hwCount := 0
-	for _, k := range keys {
-		if k.Backend.IsHardware() {
-			hwCount++
-		}
+func (u *AppUI) renderErrorAndFprintBanners(c *ui.Context, p palette) {
+	u.fprintBannerMu.Lock()
+	fpMsg := u.fprintBanner
+	u.fprintBannerMu.Unlock()
+	if fpMsg != "" {
+		ui.Row(c).
+			FillWidth().
+			Padding(7, 14).
+			Gap(8).
+			Background(p.Accent).
+			AlignItems(ui.Center).
+			Children(func() {
+				ui.Icon(c, iconFingerprint).FontSize(14).TextColor(p.AccentText)
+				ui.Text(c, fpMsg).FontSize(12).FontWeight(500).TextColor(p.AccentText)
+			})
 	}
 
-	// Header row (draggable top bar)
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).DragWindow().Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, "Managed SSH Keys").FontSize(22).FontWeight(700).TextColor(p.Text)
-			ui.Text(c, "Non-exportable hardware keys (TPM 2.0 / Secure Enclave) and OS keyring identities").FontSize(12).TextColor(p.TextSecondary)
-		})
-		ui.Spacer(c)
-		if ui.Button(c, "Import Key").Clicked() {
-			u.openImportModal()
-		}
-		if ui.PrimaryButton(c, "New Key").Clicked() {
-			u.openGenerateModal()
-		}
-	})
+	u.loadingMu.Lock()
+	errMsg := u.bannerError
+	u.loadingMu.Unlock()
+	if errMsg != "" {
+		ui.Row(c).
+			FillWidth().
+			Padding(7, 14).
+			Gap(8).
+			Background(p.DangerSubtle).
+			BorderColor(p.Danger.Alpha(0.35)).
+			BorderWidth(0, 0, 1, 0).
+			AlignItems(ui.Center).
+			Children(func() {
+				ui.Icon(c, iconAlertTriangle).FontSize(14).TextColor(p.Danger)
+				ui.Text(c, errMsg).FontSize(12).TextColor(p.Danger).Grow(1)
+				if flatButton(c, p, "dismiss-err", nil, "Dismiss", false, false, false) {
+					u.setError("")
+				}
+			})
+	}
+}
 
-	// Hero KPI Metrics Row
-	ui.Row(c).FillWidth().Gap(12).Children(func() {
-		metricTile(c, p, iconCpu, p.Success, p.SuccessSoft, "Hardware Protected", fmt.Sprintf("%d / %d", hwCount, len(keys)), "TPM / Enclave")
-		metricTile(c, p, iconServer, p.Accent, p.AccentSoft, "Managed SSH Hosts", strconv.Itoa(len(hosts)), "~/.ssh/config")
-		metricTile(c, p, iconActivity, p.Info, p.InfoSoft, "Recorded Signings", strconv.Itoa(len(recentAudit)), fmt.Sprintf("%d cached", status.CachedApprovals))
-	})
+// --- TAB 1: MASTER-DETAIL KEYS WORKSPACE ---
 
-	// Filter keys
+func (u *AppUI) viewKeysSplit(c *ui.Context, p palette) {
+	managed := u.svc.Keys()
+	var localKeys []sshconfig.PlaintextKey
+	if doc := u.getDoctor(); doc != nil && doc.SSHConfig != nil {
+		localKeys = doc.SSHConfig.PlaintextKeys
+	}
+	hosts := u.svc.Hosts()
+
 	query := strings.ToLower(strings.TrimSpace(u.keySearch))
-	filtered := make([]config.KeyMetadata, 0, len(keys))
-	for _, k := range keys {
+	filtManaged := make([]config.KeyMetadata, 0, len(managed))
+	for _, k := range managed {
 		if query != "" &&
 			!strings.Contains(strings.ToLower(k.Name), query) &&
 			!strings.Contains(strings.ToLower(k.Algorithm), query) &&
@@ -469,259 +494,552 @@ func (u *AppUI) viewKeys(c *ui.Context, p palette) {
 			!strings.Contains(strings.ToLower(string(k.Backend)), query) {
 			continue
 		}
-		filtered = append(filtered, k)
+		filtManaged = append(filtManaged, k)
+	}
+	filtLocal := make([]sshconfig.PlaintextKey, 0, len(localKeys))
+	for _, lk := range localKeys {
+		if query != "" &&
+			!strings.Contains(strings.ToLower(lk.Name), query) &&
+			!strings.Contains(strings.ToLower(lk.Algorithm), query) &&
+			!strings.Contains(strings.ToLower(lk.Fingerprint), query) {
+			continue
+		}
+		filtLocal = append(filtLocal, lk)
 	}
 
-	// Ensure a valid selected key when keys exist
-	var selectedKey *config.KeyMetadata
-	for i := range filtered {
-		if filtered[i].ID == u.selectedKeyID {
-			selectedKey = &filtered[i]
-			break
+	// Keep selection valid
+	var selManaged *config.KeyMetadata
+	var selLocal *sshconfig.PlaintextKey
+	if u.selectedKind == "managed" {
+		for i := range filtManaged {
+			if filtManaged[i].ID == u.selectedRef {
+				selManaged = &filtManaged[i]
+				break
+			}
+		}
+	} else if u.selectedKind == "local" {
+		for i := range filtLocal {
+			if filtLocal[i].Path == u.selectedRef {
+				selLocal = &filtLocal[i]
+				break
+			}
 		}
 	}
-	if selectedKey == nil && len(filtered) > 0 {
-		selectedKey = &filtered[0]
-		u.selectedKeyID = selectedKey.ID
+	if selManaged == nil && selLocal == nil {
+		if len(filtManaged) > 0 {
+			selManaged = &filtManaged[0]
+			u.selectedKind = "managed"
+			u.selectedRef = selManaged.ID
+		} else if len(filtLocal) > 0 {
+			selLocal = &filtLocal[0]
+			u.selectedKind = "local"
+			u.selectedRef = selLocal.Path
+		}
 	}
 
-	// Empty vault state
-	if len(keys) == 0 {
-		cardBox(c, p).Grow(1).Padding(40).Center().Gap(12).Children(func() {
-			ui.Box(c).Width(56).Height(56).Radius(16).Background(p.AccentSoft).Center().Children(func() {
-				ui.Icon(c, iconShieldKey).FontSize(28).TextColor(p.Accent)
-			})
-			ui.Text(c, "Your Hardware SSH Vault is Empty").FontSize(17).FontWeight(700).TextColor(p.Text)
-			ui.Text(c, "Generate a TPM 2.0 / Secure Enclave key or import an existing ~/.ssh/id_* key to protect it with OS verification popups.").FontSize(13).TextColor(p.TextSecondary)
-			ui.Row(c).Gap(10).MarginTop(6).Children(func() {
-				if ui.PrimaryButton(c, "Create First Key").Clicked() {
-					u.openGenerateModal()
-				}
-				if ui.Button(c, "Import Existing Key").Clicked() {
-					u.openImportModal()
-				}
-			})
-		})
-		return
-	}
+	ui.Row(c).Fill().Children(func() {
+		// Left Master List Pane (288px, flat subtle surface, 1px right border)
+		ui.Column(c).
+			Width(288).
+			FillHeight().
+			Background(p.Surface).
+			BorderColor(p.Border).
+			BorderWidth(0, 1, 0, 0).
+			Children(func() {
+				// Search + New Key toolbar
+				ui.Row(c).
+					FillWidth().
+					Padding(10).
+					Gap(6).
+					BorderColor(p.Border).
+					BorderWidth(0, 0, 1, 0).
+					AlignItems(ui.Center).
+					Children(func() {
+						ui.SearchField(c, &u.keySearch).Bind(&u.searchHandle).Placeholder("Filter keys...").Grow(1)
+						if flatButton(c, p, "btn-new-key", iconPlus, "New Key", true, false, false) {
+							u.openGenerateModal()
+						}
+						iconButton(c, p, "btn-import-key", iconUpload, "Import existing key file", p.TextMuted, func() {
+							u.openImportModal()
+						})
+					})
 
-	// Master-Detail Split Layout
-	ui.Row(c).FillWidth().Grow(1).Gap(14).Children(func() {
-		// Left Master List (290px)
-		ui.Column(c).Width(290).FillHeight().Gap(10).Children(func() {
-			ui.SearchField(c, &u.keySearch).Placeholder("Search keys...").FillWidth()
+				// Scrollable key list
+				ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+					ui.Column(c).FillWidth().Padding(6).Gap(2).Children(func() {
+						if len(managed) == 0 && len(localKeys) == 0 {
+							ui.Column(c).FillWidth().Padding(24, 14).Gap(10).Center().Children(func() {
+								ui.Icon(c, iconKey).FontSize(20).TextColor(p.TextSubtle)
+								ui.Text(c, "No SSH keys found").FontSize(13).FontWeight(600).TextColor(p.Text)
+								ui.Text(c, "Create a TPM / Secure Enclave or Keyring key to get started.").FontSize(11.5).TextColor(p.TextMuted)
+								if flatButton(c, p, "empty-gen-btn", iconPlus, "Generate your first SSH key", true, false, false) {
+									u.openGenerateModal()
+								}
+							})
+							return
+						}
 
-			ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-				ui.Column(c).FillWidth().Gap(6).Children(func() {
-					if len(filtered) == 0 {
-						ui.Text(c, "No matching keys").FontSize(12).TextColor(p.TextMuted).Padding(12)
-						return
-					}
-					for _, k := range filtered {
-						u.renderKeyListItem(c, p, k, selectedKey != nil && selectedKey.ID == k.ID)
-					}
+						if len(filtManaged) == 0 && len(filtLocal) == 0 {
+							ui.Text(c, "No keys match your filter.").FontSize(12).TextColor(p.TextMuted).Padding(14, 10)
+							return
+						}
+
+						if len(filtManaged) > 0 {
+							ui.Row(c).FillWidth().Padding(6, 8, 4, 8).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, "Vault keys").FontSize(11).FontWeight(600).TextColor(p.TextSubtle)
+								ui.Spacer(c)
+								ui.Textf(c, "%d", len(filtManaged)).FontSize(11).FontFeatures("tnum").TextColor(p.TextSubtle)
+							})
+							for _, k := range filtManaged {
+								u.renderManagedKeyRow(c, p, k, selManaged != nil && selManaged.ID == k.ID)
+							}
+						}
+
+						if len(filtLocal) > 0 {
+							if len(filtManaged) > 0 {
+								ui.Box(c).FillWidth().Padding(6, 4).Children(func() { hairline(c, p) })
+							}
+							ui.Row(c).FillWidth().Padding(6, 8, 4, 8).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, "Local ~/.ssh").FontSize(11).FontWeight(600).TextColor(p.TextSubtle)
+								ui.Spacer(c)
+								ui.Textf(c, "%d", len(filtLocal)).FontSize(11).FontFeatures("tnum").TextColor(p.TextSubtle)
+							})
+							for _, lk := range filtLocal {
+								u.renderLocalKeyRow(c, p, lk, selLocal != nil && selLocal.Path == lk.Path)
+							}
+						}
+					})
 				})
 			})
-		})
 
-		// Right Inspector Detail Pane
-		if selectedKey != nil {
-			ui.Scroll(c).Grow(1).FillHeight().Children(func() {
-				u.renderKeyInspector(c, p, *selectedKey, hosts)
-			})
-		}
+		// Right Inspector Pane (flat canvas, zero nested cards, 1px horizontal dividers)
+		ui.Scroll(c).Grow(1).FillHeight().Children(func() {
+			if selManaged != nil {
+				u.renderManagedInspector(c, p, *selManaged, hosts)
+			} else if selLocal != nil {
+				u.renderLocalInspector(c, p, *selLocal)
+			} else {
+				ui.Column(c).Fill().Center().Padding(40).Gap(8).Children(func() {
+					ui.Text(c, "Select a key to inspect").FontSize(14).FontWeight(500).TextColor(p.TextMuted)
+					ui.Text(c, "Inspect fingerprints, permissions, ssh-agent state, and host bindings.").FontSize(12).TextColor(p.TextSubtle)
+				})
+			}
+		})
 	})
 }
 
-func (u *AppUI) renderKeyListItem(c *ui.Context, p palette, k config.KeyMetadata, selected bool) {
-	bg := p.Card
-	borderCol := p.Border
+func (u *AppUI) renderManagedKeyRow(c *ui.Context, p palette, k config.KeyMetadata, selected bool) {
+	bg := ui.Transparent
 	if selected {
-		bg = p.CardSelected
-		borderCol = p.Accent.Alpha(0.65)
+		bg = p.SurfaceHover
 	}
-
-	iconBg := p.AccentSoft
-	iconCol := p.Accent
-	keyIcon := iconKey
-	if k.Backend.IsHardware() {
-		iconBg = p.SuccessSoft
-		iconCol = p.Success
-		keyIcon = iconCpu
-	}
-
-	item := ui.ButtonBase(c).
-		Key("key-row-" + k.ID).
+	row := ui.ButtonBase(c).
+		Key("mkey-" + k.ID).
 		FillWidth().
-		Padding(11, 12).
-		Radius(10).
+		Padding(8, 9).
+		Radius(4).
 		Background(bg).
-		Border(1, borderCol).
 		Cursor(ui.CursorPointer)
-	if !selected && item.Hovered() {
-		item.Background(p.CardHover)
+	if !selected && row.Hovered() {
+		row.Background(p.SurfaceHover.Alpha(0.55))
 	}
-	if item.Clicked() {
-		u.selectedKeyID = k.ID
+	if row.Clicked() {
+		u.selectedKind = "managed"
+		u.selectedRef = k.ID
 	}
-	item.Children(func() {
-		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Width(32).Height(32).Radius(8).Background(iconBg).Center().Children(func() {
-				ui.Icon(c, keyIcon).FontSize(15).TextColor(iconCol)
-			})
+	row.Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			// Loaded-in-agent status dot
+			if !k.Unloaded {
+				dot(c, p.Success, 7)
+			} else {
+				hollowDot(c, p.TextSubtle, 7)
+			}
+
 			ui.Column(c).Gap(2).Grow(1).Children(func() {
-				ui.Text(c, k.Name).FontSize(13).FontWeight(600).TextColor(p.Text)
-				ui.Text(c, k.Backend.DisplayName()+" · "+shortAlgo(k.Algorithm)).FontSize(11).TextColor(p.TextMuted)
+				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, k.Name).FontSize(12.5).FontWeight(func() int {
+						if selected {
+							return 600
+						}
+						return 500
+					}()).TextColor(p.Text).Grow(1)
+					algoBadge(c, p, k.Algorithm)
+				})
+				sub := k.Backend.DisplayName()
+				if k.Unloaded {
+					sub += " · unloaded"
+				}
+				ui.Text(c, sub).FontSize(11).TextColor(p.TextSubtle)
 			})
-			polCol := policyColor(p, k.Policy.Mode)
-			statusDot(c, polCol, 7)
 		})
 	})
 }
 
-func (u *AppUI) renderKeyInspector(c *ui.Context, p palette, k config.KeyMetadata, hosts []config.HostBinding) {
-	iconBg := p.AccentSoft
-	iconCol := p.Accent
-	keyIcon := iconKey
-	if k.Backend.IsHardware() {
-		iconBg = p.SuccessSoft
-		iconCol = p.Success
-		keyIcon = iconCpu
+func (u *AppUI) renderLocalKeyRow(c *ui.Context, p palette, lk sshconfig.PlaintextKey, selected bool) {
+	bg := ui.Transparent
+	if selected {
+		bg = p.SurfaceHover
 	}
-
-	cardBox(c, p).Padding(20).Gap(16).Children(func() {
-		// Inspector Header
-		ui.Row(c).FillWidth().Gap(14).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Width(46).Height(46).Radius(12).Background(iconBg).Center().Children(func() {
-				ui.Icon(c, keyIcon).FontSize(22).TextColor(iconCol)
-			})
-			ui.Column(c).Gap(5).Grow(1).Children(func() {
-				ui.Text(c, k.Name).FontSize(19).FontWeight(700).TextColor(p.Text)
-				ui.Row(c).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-					if k.Backend.IsHardware() {
-						pill(c, k.Backend.DisplayName(), p.Success, p.SuccessSoft, iconCpu)
-					} else {
-						pill(c, k.Backend.DisplayName(), p.Accent, p.AccentSoft, iconKey)
-					}
-					pill(c, k.Algorithm, p.Info, p.InfoSoft, nil)
-					if k.HasPIN {
-						pill(c, "TPM PIN", p.Warning, p.WarningSoft, iconLock)
-					}
+	row := ui.ButtonBase(c).
+		Key("lkey-" + lk.Path).
+		FillWidth().
+		Padding(8, 9).
+		Radius(4).
+		Background(bg).
+		Cursor(ui.CursorPointer)
+	if !selected && row.Hovered() {
+		row.Background(p.SurfaceHover.Alpha(0.55))
+	}
+	if row.Clicked() {
+		u.selectedKind = "local"
+		u.selectedRef = lk.Path
+	}
+	row.Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			if lk.InsecurePerm {
+				ui.Icon(c, iconAlertTriangle).FontSize(13).TextColor(p.Warning)
+			} else {
+				hollowDot(c, p.TextSubtle, 7)
+			}
+			ui.Column(c).Gap(2).Grow(1).Children(func() {
+				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, lk.Name).FontSize(12.5).FontWeight(func() int {
+						if selected {
+							return 600
+						}
+						return 500
+					}()).TextColor(p.Text).Grow(1)
+					algoBadge(c, p, lk.Algorithm)
 				})
+				sub := fmt.Sprintf("mode %04o", lk.Mode)
+				if lk.InsecurePerm {
+					sub += " · insecure"
+				}
+				ui.Text(c, sub).Font(monoFontFamily).FontSize(10.5).FontFeatures("tnum").TextColor(func() ui.Color {
+					if lk.InsecurePerm {
+						return p.Warning
+					}
+					return p.TextSubtle
+				}())
 			})
 		})
+	})
+}
 
-		// Action Bar
-		ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-			if ui.PrimaryButton(c, "Test Sign").Clicked() {
+func (u *AppUI) renderManagedInspector(c *ui.Context, p palette, k config.KeyMetadata, hosts []config.HostBinding) {
+	pubFile := filepath.Join(u.svc.Paths().ManagedPubKeyDir, k.Slug+".pub")
+	privDisplay := "OS Keyring (" + k.Backend.DisplayName() + ")"
+	switch k.Backend {
+	case config.BackendTPM2Native:
+		privDisplay = shortenHome(filepath.Join(u.svc.Paths().KeysDir, k.ID+".tpm"), u.svc.Paths().HomeDir) + " (TPM 2.0 SRK bound)"
+	case config.BackendTPM2Sealed:
+		privDisplay = shortenHome(filepath.Join(u.svc.Paths().KeysDir, k.ID+".tpm.sealed"), u.svc.Paths().HomeDir) + " (TPM 2.0 sealed)"
+	case config.BackendSecureEnclave:
+		privDisplay = "Apple Secure Enclave (non-exportable hardware)"
+	}
+
+	ui.Column(c).FillWidth().Padding(16, 22).Gap(13).Children(func() {
+		// Inspector Header
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Column(c).Gap(3).Grow(1).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, k.Name).FontSize(16).FontWeight(600).TextColor(p.Text)
+					algoBadge(c, p, k.Algorithm)
+					if k.HasPIN {
+						ui.Text(c, "TPM PIN").Font(monoFontFamily).FontSize(10.5).TextColor(p.Warning)
+					}
+				})
+				ui.Text(c, k.Backend.DisplayName()).FontSize(12).TextColor(p.TextMuted)
+			})
+
+			if flatButton(c, p, "insp-copy-pub", iconCopy, "Copy Public Key", false, false, false) {
+				c.WriteClipboard(k.PublicKey)
+				c.Toast("Copied public key for " + k.Name)
+			}
+			if flatButton(c, p, "insp-test-sign", iconFingerprint, "Test Sign", true, false, k.Unloaded) {
 				keyID := k.ID
 				keyName := k.Name
 				go func() {
 					if err := u.svc.TestSign(context.Background(), keyID); err != nil {
 						u.postToast("Test sign failed (" + keyName + "): " + err.Error())
 					} else {
-						u.postToast("Verified signature for " + keyName)
+						u.postToast("Signature verified for " + keyName)
 					}
 				}()
 			}
-			if ui.Button(c, "Copy PubKey").Clicked() {
-				c.WriteClipboard(k.PublicKey)
-				c.Toast("Copied public key for " + k.Name)
-			}
-			if ui.Button(c, "Git Sign").Clicked() {
+			iconButton(c, p, "insp-git-sign", iconGit, "Configure Git SSH commit signing", p.TextMuted, func() {
 				u.gitTargetKey = k
-				u.gitModalOpen = true
-			}
-			ui.Spacer(c)
-			if ui.Button(c, "Delete").TextColor(p.Danger).Clicked() {
-				u.deleteTargetID = k.ID
-				u.deleteTargetName = k.Name
-				u.confirmDeleteOpen = true
-			}
-		})
-
-		ui.Divider(c)
-
-		// Fingerprint & Public Key Box
-		ui.Column(c).FillWidth().Gap(6).Children(func() {
-			ui.Text(c, "FINGERPRINT & PUBLIC KEY").FontSize(10).FontWeight(700).LetterSpacing(0.8).TextColor(p.TextMuted)
-			ui.Column(c).FillWidth().Padding(12).Gap(6).Radius(9).Background(p.CodeBg).Border(1, p.Border).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Text(c, k.Fingerprint).FontSize(12).Font("monospace").FontWeight(600).TextColor(p.Text).Grow(1)
-					ui.ButtonBase(c).Padding(4, 8).Radius(6).Background(p.Card).Border(1, p.Border).Cursor(ui.CursorPointer).OnClick(func() {
-						c.WriteClipboard(k.Fingerprint)
-						c.Toast("Copied SHA-256 fingerprint")
-					}).Children(func() {
-						ui.Icon(c, iconCopy).FontSize(12).TextColor(p.TextSecondary)
-					})
-				})
-				pubDisplay := k.PublicKey
-				if len(pubDisplay) > 96 {
-					pubDisplay = pubDisplay[:68] + " … " + pubDisplay[len(pubDisplay)-20:]
-				}
-				ui.Text(c, pubDisplay).FontSize(11).Font("monospace").TextColor(p.TextSecondary)
+				u.showGitModal = true
 			})
 		})
 
-		// Verification Policy Section (Segmented control!)
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			ui.Text(c, "IDENTITY VERIFICATION POLICY").FontSize(10).FontWeight(700).LetterSpacing(0.8).TextColor(p.TextMuted)
-			polIdx := policyModeToIndex(k.Policy.Mode)
-			if ui.Segmented(c, &polIdx, "Always", "5m Cache", "Session", "Notify Only").FillEqually().Changed() {
-				newPol := k.Policy
-				newPol.Mode = indexToPolicyMode(polIdx)
-				if newPol.TTLSeconds <= 0 {
-					newPol.TTLSeconds = 300
-				}
-				if _, err := u.svc.UpdateKeyPolicy(k.ID, newPol); err != nil {
-					c.Toast("Policy update failed: " + err.Error())
-				} else {
-					c.Toast(fmt.Sprintf("Updated policy for %s -> %s", k.Name, newPol.Mode))
-				}
+		hairline(c, p)
+
+		// Metadata 2-column table
+		lastUsed := "Never"
+		if k.LastUsedAt != nil {
+			lastUsed = k.LastUsedAt.Local().Format("2006-01-02 15:04:05")
+		}
+		ui.Column(c).FillWidth().Gap(6).Children(func() {
+			u.metaRow(c, p, "Storage", privDisplay, true)
+			u.metaRow(c, p, "Public file", shortenHome(pubFile, u.svc.Paths().HomeDir), true)
+			u.metaRow(c, p, "Permissions", "0600 (managed)", true)
+			if k.Comment != "" {
+				u.metaRow(c, p, "Comment", k.Comment, false)
 			}
-			ui.Text(c, policyExplanation(k.Policy)).FontSize(11).TextColor(p.TextSecondary)
+			u.metaRow(c, p, "Created", k.CreatedAt.Local().Format("2006-01-02 15:04"), true)
+			u.metaRow(c, p, "Last used", lastUsed, true)
 		})
 
-		// Bound SSH Hosts Section
-		var boundHosts []config.HostBinding
-		for _, h := range hosts {
-			if h.KeyID == k.ID {
-				boundHosts = append(boundHosts, h)
-			}
-		}
+		hairline(c, p)
+
+		// Fingerprint & Public Key block
 		ui.Column(c).FillWidth().Gap(8).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "BOUND ~/.ssh/config HOSTS").FontSize(10).FontWeight(700).LetterSpacing(0.8).TextColor(p.TextMuted)
+				ui.Text(c, "Fingerprint & public key").FontSize(13).FontWeight(600).TextColor(p.Text)
 				ui.Spacer(c)
-				if ui.Button(c, "+ Bind Host").Clicked() {
+				iconButton(c, p, "copy-fp", iconCopy, "Copy SHA-256 fingerprint", p.TextMuted, func() {
+					c.WriteClipboard(k.Fingerprint)
+					c.Toast("Copied SHA-256 fingerprint")
+				})
+			})
+			ui.Column(c).FillWidth().Padding(10, 12).Gap(6).Radius(6).Background(p.Surface).Border(1, p.Border).Children(func() {
+				ui.Text(c, k.Fingerprint).Font(monoFontFamily).FontSize(12).FontWeight(500).TextColor(p.Text)
+				ui.Text(c, k.PublicKey).Font(monoFontFamily).FontSize(11).TextColor(p.TextMuted)
+			})
+		})
+
+		hairline(c, p)
+
+		// SSH Agent & Identity Verification section
+		ui.Column(c).FillWidth().Gap(12).Children(func() {
+			ui.Text(c, "SSH agent & verification").FontSize(13).FontWeight(600).TextColor(p.Text)
+
+			// Load / Unload ssh-agent toggle
+			loaded := !k.Unloaded
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+				ui.Text(c, "Agent state").FontSize(12).TextColor(p.TextMuted).Width(116)
+				if loaded {
+					dot(c, p.Success, 7)
+					ui.Text(c, "Loaded in SSHBuddy agent").FontSize(12.5).TextColor(p.Text).Grow(1)
+				} else {
+					hollowDot(c, p.TextSubtle, 7)
+					ui.Text(c, "Unloaded (hidden from ssh-agent)").FontSize(12.5).TextColor(p.TextMuted).Grow(1)
+				}
+				if ui.Switch(c, &loaded).Changed() {
+					if _, err := u.svc.SetKeyLoaded(k.ID, loaded); err != nil {
+						u.setError("Agent toggle failed: " + err.Error())
+					} else if loaded {
+						c.Toast("Loaded " + k.Name + " into ssh-agent")
+					} else {
+						c.Toast("Unloaded " + k.Name + " from ssh-agent")
+					}
+				}
+			})
+
+			// Verification policy segmented control
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+				ui.Text(c, "Verify policy").FontSize(12).TextColor(p.TextMuted).Width(116)
+				ui.Column(c).Grow(1).Gap(5).Children(func() {
+					polIdx := policyModeToIndex(k.Policy.Mode)
+					ui.Row(c).Children(func() {
+						if ui.Segmented(c, &polIdx, "Always", "5m TTL", "Session", "Notify").Changed() {
+							newPol := k.Policy
+							newPol.Mode = indexToPolicyMode(polIdx)
+							if newPol.TTLSeconds <= 0 {
+								newPol.TTLSeconds = 300
+							}
+							if _, err := u.svc.UpdateKeyPolicy(k.ID, newPol); err != nil {
+								u.setError("Policy update failed: " + err.Error())
+							} else {
+								c.Toast(fmt.Sprintf("Policy for %s set to %s", k.Name, newPol.Mode))
+							}
+						}
+					})
+					ui.Text(c, policyExplanation(k.Policy)).FontSize(11.5).TextColor(p.TextMuted)
+				})
+			})
+
+			// Bound ~/.ssh/config hosts
+			var bound []config.HostBinding
+			for _, h := range hosts {
+				if h.KeyID == k.ID {
+					bound = append(bound, h)
+				}
+			}
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+				ui.Text(c, "Bound hosts").FontSize(12).TextColor(p.TextMuted).Width(116)
+				ui.Row(c).Grow(1).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
+					if len(bound) == 0 {
+						ui.Text(c, "None (available via global fallback agent)").FontSize(12).TextColor(p.TextSubtle)
+					} else {
+						for _, bh := range bound {
+							ui.Box(c).Padding(2, 6).Radius(4).Background(p.Surface).Border(1, p.Border).Children(func() {
+								ui.Text(c, bh.HostPattern).Font(monoFontFamily).FontSize(11.5).TextColor(p.Text)
+							})
+						}
+					}
+				})
+				if flatButton(c, p, "insp-bind-host", iconPlus, "Bind Host", false, false, false) {
 					u.openHostModalForKey(k)
 				}
 			})
-			if len(boundHosts) == 0 {
-				ui.Text(c, "Not bound to any specific Host rule yet (still available via global fallback agent).").FontSize(12).TextColor(p.TextMuted)
-			} else {
-				ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
-					for _, bh := range boundHosts {
-						pill(c, bh.HostPattern, p.Accent, p.AccentSoft, iconServer)
-					}
-				})
-			}
 		})
 
-		// Footer timestamps
-		lastUsed := "Never used"
-		if k.LastUsedAt != nil {
-			lastUsed = "Last used " + k.LastUsedAt.Local().Format("2006-01-02 15:04")
-		}
-		ui.Row(c).FillWidth().Padding(8, 0, 0, 0).BorderColor(p.Border).BorderWidth(1, 0, 0, 0).Children(func() {
-			ui.Text(c, "Created "+k.CreatedAt.Local().Format("2006-01-02")).FontSize(11).TextColor(p.TextMuted)
-			ui.Spacer(c)
-			ui.Text(c, lastUsed).FontSize(11).TextColor(p.TextMuted)
+		hairline(c, p)
+
+		// Danger Zone
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
+			ui.Column(c).Gap(2).Grow(1).Children(func() {
+				ui.Text(c, "Danger zone").FontSize(13).FontWeight(600).TextColor(p.Danger)
+				ui.Text(c, "Permanently remove this key from its hardware or keyring store. Hardware keys cannot be recovered.").FontSize(11.5).TextColor(p.TextMuted)
+			})
+			if flatButton(c, p, "insp-delete", iconTrash, "Delete Key", false, true, false) {
+				u.openDeleteModal("managed", k.ID, k.Name)
+			}
 		})
 	})
 }
 
-func (u *AppUI) viewHosts(c *ui.Context, p palette) {
+func (u *AppUI) renderLocalInspector(c *ui.Context, p palette, lk sshconfig.PlaintextKey) {
+	ui.Column(c).FillWidth().Padding(16, 22).Gap(13).Children(func() {
+		// Header
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Column(c).Gap(3).Grow(1).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, lk.Name).FontSize(16).FontWeight(600).TextColor(p.Text)
+					algoBadge(c, p, lk.Algorithm)
+					if lk.Encrypted {
+						ui.Text(c, "encrypted").Font(monoFontFamily).FontSize(10.5).TextColor(p.TextMuted)
+					} else {
+						ui.Text(c, "unencrypted on disk").Font(monoFontFamily).FontSize(10.5).TextColor(p.Warning)
+					}
+				})
+				ui.Text(c, "Local ~/.ssh key file (not yet managed by SSHBuddy vault)").FontSize(12).TextColor(p.TextMuted)
+			})
+
+			if lk.PublicKey != "" {
+				if flatButton(c, p, "local-copy-pub", iconCopy, "Copy Public Key", false, false, false) {
+					c.WriteClipboard(lk.PublicKey)
+					c.Toast("Copied public key for " + lk.Name)
+				}
+			}
+			if flatButton(c, p, "local-migrate", iconUpload, "Migrate to Vault", true, false, false) {
+				u.openImportModal()
+				u.importPath = lk.Path
+				u.importName = lk.Name
+			}
+		})
+
+		// Insecure permissions actionable warning
+		if lk.InsecurePerm {
+			ui.Row(c).
+				FillWidth().
+				Padding(10, 12).
+				Gap(10).
+				Radius(6).
+				Background(p.WarningSubtle).
+				Border(1, p.Warning.Alpha(0.45)).
+				AlignItems(ui.Center).
+				Children(func() {
+					ui.Icon(c, iconAlertTriangle).FontSize(15).TextColor(p.Warning)
+					ui.Column(c).Gap(2).Grow(1).Children(func() {
+						ui.Textf(c, "Insecure private key permissions (%04o)", lk.Mode).FontSize(12.5).FontWeight(600).FontFeatures("tnum").TextColor(p.Warning)
+						ui.Text(c, "OpenSSH rejects private keys readable by group or others. Set mode to 0600.").FontSize(11.5).TextColor(p.TextMuted)
+					})
+					if flatButton(c, p, "fix-chmod-600", nil, "Fix (chmod 600)", false, false, false) {
+						if err := u.svc.FixLocalKeyPermissions(lk.Path); err != nil {
+							u.setError("chmod 600 failed: " + err.Error())
+						} else {
+							u.RefreshDoctor()
+							c.Toast("Fixed permissions to 0600 for " + lk.Name)
+						}
+					}
+				})
+		}
+
+		hairline(c, p)
+
+		// Metadata table (never displays raw private key contents)
+		pubPath := lk.PubPath
+		if pubPath == "" {
+			pubPath = "Not found"
+		} else {
+			pubPath = shortenHome(pubPath, u.svc.Paths().HomeDir)
+		}
+		ui.Column(c).FillWidth().Gap(8).Children(func() {
+			u.metaRow(c, p, "Private file", shortenHome(lk.Path, u.svc.Paths().HomeDir), true)
+			u.metaRow(c, p, "Public file", pubPath, true)
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+				ui.Text(c, "Permissions").FontSize(12).TextColor(p.TextMuted).Width(116)
+				permColor := p.Success
+				if lk.InsecurePerm {
+					permColor = p.Warning
+				}
+				ui.Textf(c, "%04o", lk.Mode).Font(monoFontFamily).FontSize(12).FontFeatures("tnum").TextColor(permColor)
+			})
+			if lk.Comment != "" {
+				u.metaRow(c, p, "Comment", lk.Comment, false)
+			}
+			u.metaRow(c, p, "Modified", lk.ModTime.Local().Format("2006-01-02 15:04"), true)
+		})
+
+		if lk.Fingerprint != "" || lk.PublicKey != "" {
+			hairline(c, p)
+			ui.Column(c).FillWidth().Gap(8).Children(func() {
+				ui.Text(c, "Fingerprint & public key").FontSize(13).FontWeight(600).TextColor(p.Text)
+				ui.Column(c).FillWidth().Padding(10, 12).Gap(6).Radius(6).Background(p.Surface).Border(1, p.Border).Children(func() {
+					if lk.Fingerprint != "" {
+						ui.Text(c, lk.Fingerprint).Font(monoFontFamily).FontSize(12).FontWeight(500).TextColor(p.Text)
+					}
+					if lk.PublicKey != "" {
+						ui.Text(c, lk.PublicKey).Font(monoFontFamily).FontSize(11).TextColor(p.TextMuted)
+					}
+				})
+			})
+		}
+
+		hairline(c, p)
+
+		// Danger Zone
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
+			ui.Column(c).Gap(2).Grow(1).Children(func() {
+				ui.Text(c, "Danger zone").FontSize(13).FontWeight(600).TextColor(p.Danger)
+				ui.Text(c, "Securely overwrite and remove this private key file and its .pub pair from ~/.ssh.").FontSize(11.5).TextColor(p.TextMuted)
+			})
+			if flatButton(c, p, "local-delete", iconTrash, "Delete Key Pair", false, true, false) {
+				u.openDeleteModal("local", lk.Path, lk.Name)
+			}
+		})
+	})
+}
+
+func (u *AppUI) metaRow(c *ui.Context, p palette, label, val string, mono bool) {
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+		ui.Text(c, label).FontSize(12).TextColor(p.TextMuted).Width(116)
+		t := ui.Text(c, val).FontSize(12).TextColor(p.Text).Grow(1)
+		if mono {
+			t.Font(monoFontFamily).FontFeatures("tnum")
+		}
+	})
+}
+
+// --- TAB 2: SSH CONFIG (~/.ssh/config) ---
+
+func (u *AppUI) loadRawConfig() {
+	raw, err := u.svc.ReadRawSSHConfig()
+	if err != nil {
+		u.rawConfigErr = err.Error()
+		return
+	}
+	u.rawConfigText = raw
+	u.rawConfigLoaded = true
+	u.rawConfigDirty = false
+	u.rawConfigErr = ""
+}
+
+func (u *AppUI) viewSSHConfig(c *ui.Context, p palette) {
 	cfg := u.svc.Config()
 	keys := u.svc.Keys()
 	hosts := u.svc.Hosts()
@@ -731,359 +1049,416 @@ func (u *AppUI) viewHosts(c *ui.Context, p palette) {
 		keyByID[k.ID] = k
 	}
 
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).DragWindow().Children(func() {
-		ui.Column(c).Gap(2).Grow(1).Children(func() {
-			ui.Text(c, "SSH Hosts & ~/.ssh/config").FontSize(22).FontWeight(700).TextColor(p.Text)
-			ui.Text(c, "Safe Include-based config automation with IdentitiesOnly yes and pre-commit ssh -G checks").FontSize(12).TextColor(p.TextSecondary)
-		})
-		if ui.Button(c, "Preview Config").Clicked() {
-			if prev, err := u.svc.PreviewSSHConfig(); err != nil {
-				c.Toast("Preview error: " + err.Error())
-			} else {
-				u.previewMain = prev.MainConfig
-				u.previewHosts = prev.HostsConf
-				u.previewDefault = prev.DefaultConf
-				u.showPreviewOpen = true
-			}
-		}
-		if ui.Button(c, "Sync Now").Clicked() {
-			if err := u.svc.SyncSSHConfig(); err != nil {
-				c.Toast("Sync failed: " + err.Error())
-			} else {
-				c.Toast("Synchronized ~/.ssh/config")
-			}
-		}
-		if ui.PrimaryButton(c, "Add Host").Clicked() {
-			u.openHostModal(nil)
-		}
-	})
+	ui.Column(c).Fill().Children(func() {
+		// Sub-toolbar
+		ui.Row(c).
+			FillWidth().
+			Padding(10, 16).
+			Gap(12).
+			Background(p.Surface).
+			BorderColor(p.Border).
+			BorderWidth(0, 0, 1, 0).
+			AlignItems(ui.Center).
+			Children(func() {
+				if ui.Segmented(c, &u.configMode, "Structured", "Raw ~/.ssh/config").Changed() {
+					if u.configMode == 1 {
+						u.loadRawConfig()
+					}
+				}
 
-	// Automation Switches Card
-	cardBox(c, p).Padding(12, 16).Gap(4).Children(func() {
-		manage := cfg.ManageSSHConfig
-		if switchSettingRow(c, p, "Auto-manage ~/.ssh/config Include blocks", "Injects sentinel-bounded Include lines pointing to ~/.ssh/sshbuddy/ without modifying your manual rules", &manage) {
-			cfg.ManageSSHConfig = manage
-			if err := u.svc.UpdateConfig(cfg); err != nil {
-				c.Toast("Failed updating config: " + err.Error())
-			}
-		}
-		ui.Divider(c)
-		defAgent := cfg.SetAsDefaultAgent
-		if switchSettingRow(c, p, "Use SSHBuddy as global fallback IdentityAgent (Host *)", "Applies to hosts that do not explicitly specify another IdentityAgent", &defAgent) {
-			cfg.SetAsDefaultAgent = defAgent
-			if err := u.svc.UpdateConfig(cfg); err != nil {
-				c.Toast("Failed updating config: " + err.Error())
-			}
-		}
-	})
+				vHairline(c, p, 18)
 
-	// Warnings notice banner
-	if doc := u.getDoctor(); doc != nil && doc.SSHConfig != nil && len(doc.SSHConfig.Warnings) > 0 {
-		ui.Column(c).FillWidth().Padding(12, 14).Gap(6).Radius(10).Background(p.WarningSoft).Border(1, p.Warning.Alpha(0.35)).Children(func() {
-			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconAlertTriangle).FontSize(14).TextColor(p.Warning)
-				ui.Text(c, "SSH Config Notices").FontSize(12).FontWeight(700).TextColor(p.Warning)
-			})
-			for _, w := range doc.SSHConfig.Warnings {
-				ui.Text(c, "• "+w).FontSize(11).TextColor(p.TextSecondary)
-			}
-		})
-	}
-
-	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
-			if len(hosts) == 0 {
-				cardBox(c, p).Padding(34).Center().Gap(8).Children(func() {
-					ui.Box(c).Width(46).Height(46).Radius(12).Background(p.AccentSoft).Center().Children(func() {
-						ui.Icon(c, iconServer).FontSize(22).TextColor(p.Accent)
-					})
-					ui.Text(c, "No host bindings configured").FontSize(15).FontWeight(700).TextColor(p.Text)
-					ui.Text(c, "Bind hosts like github.com or *.prod.internal to a specific hardware key with IdentitiesOnly yes.").FontSize(12).TextColor(p.TextSecondary)
+				manage := cfg.ManageSSHConfig
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					if ui.Switch(c, &manage).Changed() {
+						cfg.ManageSSHConfig = manage
+						if err := u.svc.UpdateConfig(cfg); err != nil {
+							u.setError("Config update failed: " + err.Error())
+						} else {
+							u.loadRawConfig()
+						}
+					}
+					ui.Text(c, "Auto-manage Include").FontSize(12).TextColor(p.TextMuted)
 				})
-			} else {
-				for _, h := range hosts {
-					binding := h
-					k, hasKey := keyByID[binding.KeyID]
-					cardBox(c, p).Key(binding.ID).Padding(14, 16).Children(func() {
-						ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-							ui.Box(c).Width(36).Height(36).Radius(10).Background(p.AccentSoft).Center().Children(func() {
-								ui.Icon(c, iconServer).FontSize(16).TextColor(p.Accent)
+
+				defAgent := cfg.SetAsDefaultAgent
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					if ui.Switch(c, &defAgent).Changed() {
+						cfg.SetAsDefaultAgent = defAgent
+						if err := u.svc.UpdateConfig(cfg); err != nil {
+							u.setError("Config update failed: " + err.Error())
+						} else {
+							u.loadRawConfig()
+						}
+					}
+					ui.Text(c, "Default Host *").FontSize(12).TextColor(p.TextMuted)
+				})
+
+				ui.Spacer(c)
+
+				if flatButton(c, p, "cfg-preview-inc", iconTerminal, "hosts.conf", false, false, false) {
+					if prev, err := u.svc.PreviewSSHConfig(); err == nil {
+						u.hostsConfText = prev.HostsConf + "\n" + prev.DefaultConf
+						u.showHostsConf = true
+					}
+				}
+				if flatButton(c, p, "cfg-sync", iconRefresh, "Sync", false, false, false) {
+					if err := u.svc.SyncSSHConfig(); err != nil {
+						u.setError("Sync failed: " + err.Error())
+					} else {
+						u.loadRawConfig()
+						c.Toast("Synchronized ~/.ssh/config")
+					}
+				}
+				if flatButton(c, p, "cfg-add-host", iconPlus, "Add Host", true, false, false) {
+					u.openHostModal(nil)
+				}
+			})
+
+		// Warnings bar if any conflicts detected
+		if doc := u.getDoctor(); doc != nil && doc.SSHConfig != nil && len(doc.SSHConfig.Warnings) > 0 {
+			ui.Row(c).
+				FillWidth().
+				Padding(7, 16).
+				Gap(8).
+				Background(p.WarningSubtle).
+				BorderColor(p.Warning.Alpha(0.35)).
+				BorderWidth(0, 0, 1, 0).
+				AlignItems(ui.Center).
+				Children(func() {
+					ui.Icon(c, iconAlertTriangle).FontSize(13).TextColor(p.Warning)
+					ui.Text(c, strings.Join(doc.SSHConfig.Warnings, "  ·  ")).FontSize(11.5).TextColor(p.Warning).Grow(1)
+				})
+		}
+
+		if u.configMode == 1 {
+			// Raw ~/.ssh/config editor with OpenSSH pre-commit validation
+			if !u.rawConfigLoaded {
+				u.loadRawConfig()
+			}
+			ui.Column(c).FillWidth().Grow(1).Padding(16).Gap(10).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+					ui.Text(c, shortenHome(u.svc.Paths().SSHConfig, u.svc.Paths().HomeDir)).Font(monoFontFamily).FontSize(12).TextColor(p.TextMuted)
+					ui.Spacer(c)
+					ui.Text(c, "Validated with ssh -G and backed up before saving").FontSize(11.5).TextColor(p.TextSubtle)
+				})
+				if ui.TextArea(c, &u.rawConfigText).Font(monoFontFamily).FontSize(12).Grow(1).FillWidth().Changed() {
+					u.rawConfigDirty = true
+				}
+				if u.rawConfigErr != "" {
+					ui.Text(c, u.rawConfigErr).FontSize(12).TextColor(p.Danger)
+				}
+				ui.Row(c).FillWidth().Gap(8).Children(func() {
+					ui.Box(c).Grow(1)
+					if flatButton(c, p, "raw-revert", nil, "Revert", false, false, !u.rawConfigDirty) {
+						u.loadRawConfig()
+					}
+					if flatButton(c, p, "raw-save", nil, "Validate & Save", true, false, !u.rawConfigDirty) {
+						if err := u.svc.SaveRawSSHConfig(u.rawConfigText); err != nil {
+							u.rawConfigErr = err.Error()
+						} else {
+							u.rawConfigDirty = false
+							u.rawConfigErr = ""
+							u.RefreshDoctor()
+							c.Toast("Validated and saved ~/.ssh/config")
+						}
+					}
+				})
+			})
+			return
+		}
+
+		// Structured Flat Table
+		ui.Column(c).FillWidth().Grow(1).Children(func() {
+			// Table header
+			ui.Row(c).
+				FillWidth().
+				Padding(8, 16).
+				Gap(12).
+				Background(p.Surface).
+				BorderColor(p.Border).
+				BorderWidth(0, 0, 1, 0).
+				Children(func() {
+					ui.Text(c, "Host").FontSize(11.5).FontWeight(600).TextColor(p.TextMuted).Width(180)
+					ui.Text(c, "HostName").FontSize(11.5).FontWeight(600).TextColor(p.TextMuted).Width(170)
+					ui.Text(c, "User").FontSize(11.5).FontWeight(600).TextColor(p.TextMuted).Width(100)
+					ui.Text(c, "Port").FontSize(11.5).FontWeight(600).TextColor(p.TextMuted).Width(54)
+					ui.Text(c, "Identity key").FontSize(11.5).FontWeight(600).TextColor(p.TextMuted).Grow(1)
+					ui.Text(c, "").Width(64)
+				})
+
+			ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+				ui.Column(c).FillWidth().Children(func() {
+					if len(hosts) == 0 {
+						ui.Column(c).FillWidth().Padding(40).Center().Gap(8).Children(func() {
+							ui.Text(c, "No managed Host entries").FontSize(13.5).FontWeight(600).TextColor(p.Text)
+							ui.Text(c, "Map host patterns (e.g. github.com, *.prod.internal) to managed keys with IdentitiesOnly yes.").FontSize(12).TextColor(p.TextMuted)
+						})
+						return
+					}
+					for _, h := range hosts {
+						binding := h
+						k, hasKey := keyByID[binding.KeyID]
+						row := ui.Row(c).
+							Key("hrow-" + binding.ID).
+							FillWidth().
+							Padding(9, 16).
+							Gap(12).
+							BorderColor(p.Border).
+							BorderWidth(0, 0, 1, 0).
+							AlignItems(ui.Center)
+						if row.Hovered() {
+							row.Background(p.Surface)
+						}
+						row.Children(func() {
+							ui.Row(c).Width(180).Gap(6).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, binding.HostPattern).Font(monoFontFamily).FontSize(12).FontWeight(500).TextColor(p.Text)
+								if binding.ForwardAgent {
+									ui.Text(c, "fwd").Font(monoFontFamily).FontSize(10).TextColor(p.Warning)
+								}
 							})
-							ui.Column(c).Gap(4).Grow(1).Children(func() {
-								ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-									ui.Text(c, binding.HostPattern).FontSize(14).FontWeight(700).TextColor(p.Text)
-									if hasKey {
-										if k.Backend.IsHardware() {
-											pill(c, k.Name, p.Success, p.SuccessSoft, iconCpu)
-										} else {
-											pill(c, k.Name, p.Accent, p.AccentSoft, iconKey)
-										}
-									}
-									pill(c, "IdentitiesOnly", p.Info, p.InfoSoft, nil)
-									if binding.ForwardAgent {
-										pill(c, "ForwardAgent", p.Warning, p.WarningSoft, iconAlertTriangle)
+							hn := binding.HostName
+							if hn == "" {
+								hn = "—"
+							}
+							ui.Text(c, hn).Font(monoFontFamily).FontSize(12).TextColor(p.TextMuted).Width(170)
+							usr := binding.User
+							if usr == "" {
+								usr = "—"
+							}
+							ui.Text(c, usr).Font(monoFontFamily).FontSize(12).TextColor(p.TextMuted).Width(100)
+							port := "22"
+							if binding.Port > 0 {
+								port = strconv.Itoa(binding.Port)
+							}
+							ui.Text(c, port).Font(monoFontFamily).FontSize(12).FontFeatures("tnum").TextColor(p.TextMuted).Width(54)
+
+							keyLabel := "Missing key"
+							if hasKey {
+								keyLabel = fmt.Sprintf("%s (%s)", k.Name, k.Backend.DisplayName())
+							}
+							ui.Text(c, keyLabel).FontSize(12).TextColor(p.Text).Grow(1)
+
+							ui.Row(c).Width(64).Justify(ui.End).Gap(4).Children(func() {
+								iconButton(c, p, "edit-h-"+binding.ID, iconEdit, "Edit host", p.TextMuted, func() {
+									u.openHostModal(&binding)
+								})
+								iconButton(c, p, "del-h-"+binding.ID, iconTrash, "Remove host", p.Danger, func() {
+									if err := u.svc.DeleteHost(binding.ID); err != nil {
+										u.setError("Remove failed: " + err.Error())
+									} else {
+										c.Toast("Removed host " + binding.HostPattern)
 									}
 								})
-								var meta []string
-								if binding.User != "" {
-									meta = append(meta, "User: "+binding.User)
-								}
-								if binding.HostName != "" {
-									meta = append(meta, "HostName: "+binding.HostName)
-								}
-								if binding.Port > 0 && binding.Port != 22 {
-									meta = append(meta, fmt.Sprintf("Port: %d", binding.Port))
-								}
-								if len(meta) > 0 {
-									ui.Text(c, strings.Join(meta, "  ·  ")).FontSize(12).TextColor(p.TextSecondary)
-								}
 							})
-							if ui.Button(c, "Edit").Clicked() {
-								u.openHostModal(&binding)
-							}
-							if ui.Button(c, "Remove").TextColor(p.Danger).Clicked() {
-								if err := u.svc.DeleteHost(binding.ID); err != nil {
-									c.Toast("Remove failed: " + err.Error())
-								} else {
-									c.Toast("Removed host " + binding.HostPattern)
-								}
-							}
-						})
-					})
-				}
-			}
-
-			// Plaintext key migration banner if discovered
-			if doc := u.getDoctor(); doc != nil && doc.SSHConfig != nil && len(doc.SSHConfig.PlaintextKeys) > 0 {
-				cardBox(c, p).Padding(14, 16).Gap(8).Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-						ui.Icon(c, iconUpload).FontSize(15).TextColor(p.Accent)
-						ui.Text(c, "Plaintext Keys Detected in ~/.ssh/").FontSize(13).FontWeight(700).TextColor(p.Text)
-						ui.Spacer(c)
-						ui.Text(c, "Migrate to OS Keyring / TPM-Sealed").FontSize(11).TextColor(p.TextMuted)
-					})
-					for _, pk := range doc.SSHConfig.PlaintextKeys {
-						item := pk
-						ui.Row(c).FillWidth().Padding(6, 10).Radius(8).Background(p.CodeBg).AlignItems(ui.Center).Gap(10).Children(func() {
-							ui.Text(c, item.Name).FontSize(12).Font("monospace").FontWeight(600).TextColor(p.Text)
-							if item.Algorithm != "" {
-								ui.Text(c, item.Algorithm).FontSize(11).TextColor(p.TextMuted)
-							}
-							ui.Spacer(c)
-							if ui.Button(c, "Migrate").Clicked() {
-								u.openImportModal()
-								u.importPath = item.Path
-								u.importName = item.Name
-							}
 						})
 					}
 				})
-			}
-		})
-	})
-}
-
-func (u *AppUI) viewActivity(c *ui.Context, p palette) {
-	entries := u.svc.AuditRecent(100)
-
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).DragWindow().Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, "Signing Activity & Audit Log").FontSize(22).FontWeight(700).TextColor(p.Text)
-			ui.Text(c, "Real-time record of every SSH login, Git signature, caller process, and verification decision").FontSize(12).TextColor(p.TextSecondary)
-		})
-		ui.Spacer(c)
-		if ui.Button(c, "Lock All Cached").Clicked() {
-			u.svc.LockAll()
-			c.Toast("Cleared all cached approvals")
-		}
-		if ui.Button(c, "Clear Log").Clicked() {
-			if err := u.svc.ClearAudit(); err != nil {
-				c.Toast("Clear failed: " + err.Error())
-			}
-		}
-	})
-
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-		ui.Segmented(c, &u.activityFilter, "All Events", "Approved", "Cached", "Blocked")
-	})
-
-	filtered := make([]audit.Entry, 0, len(entries))
-	for _, e := range entries {
-		switch u.activityFilter {
-		case 1:
-			if e.Decision != audit.DecisionApproved {
-				continue
-			}
-		case 2:
-			if e.Decision != audit.DecisionCached && e.Decision != audit.DecisionNotify {
-				continue
-			}
-		case 3:
-			if e.Decision != audit.DecisionDenied && e.Decision != audit.DecisionTimedOut && e.Decision != audit.DecisionError {
-				continue
-			}
-		}
-		filtered = append(filtered, e)
-	}
-
-	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			if len(filtered) == 0 {
-				cardBox(c, p).Padding(34).Center().Gap(8).Children(func() {
-					ui.Box(c).Width(46).Height(46).Radius(12).Background(p.InfoSoft).Center().Children(func() {
-						ui.Icon(c, iconActivity).FontSize(22).TextColor(p.Info)
-					})
-					ui.Text(c, "No signing events to display").FontSize(15).FontWeight(700).TextColor(p.Text)
-					ui.Text(c, "Run ssh, git commit -S, or click Test Sign on any key to verify identity popups end-to-end.").FontSize(12).TextColor(p.TextSecondary)
-				})
-				return
-			}
-			for i, e := range filtered {
-				u.renderAuditCard(c, p, i, e)
-			}
-		})
-	})
-}
-
-func (u *AppUI) renderAuditCard(c *ui.Context, p palette, idx int, e audit.Entry) {
-	decFg := p.Success
-	decBg := p.SuccessSoft
-	decIcon := iconCheckCircle
-	switch e.Decision {
-	case audit.DecisionDenied, audit.DecisionTimedOut, audit.DecisionError:
-		decFg = p.Danger
-		decBg = p.DangerSoft
-		decIcon = iconAlertTriangle
-	case audit.DecisionCached, audit.DecisionNotify:
-		decFg = p.Warning
-		decBg = p.WarningSoft
-		decIcon = iconLock
-	}
-
-	ui.Row(c).
-		Key(fmt.Sprintf("audit-%d-%d", idx, e.Timestamp.UnixNano())).
-		FillWidth().
-		Radius(10).
-		Background(p.Card).
-		Border(1, p.Border).
-		Clip().
-		Children(func() {
-			// Left colored status strip
-			ui.Box(c).Width(4).FillHeight().Background(decFg)
-
-			ui.Column(c).Grow(1).Padding(11, 14).Gap(5).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
-					pill(c, strings.ToUpper(string(e.Decision)), decFg, decBg, decIcon)
-					ui.Text(c, e.KeyName).FontSize(13).FontWeight(700).TextColor(p.Text)
-					pill(c, e.Purpose, p.Info, p.InfoSoft, nil)
-					if e.SSHUser != "" {
-						pill(c, "user: "+e.SSHUser, p.Accent, p.AccentSoft, nil)
-					}
-					if e.IsForwarded {
-						pill(c, "FORWARDED", p.Danger, p.DangerSoft, iconAlertTriangle)
-					}
-					ui.Spacer(c)
-					ui.Text(c, e.Timestamp.Local().Format("2006-01-02 15:04:05")).FontSize(11).TextColor(p.TextMuted)
-				})
-
-				details := fmt.Sprintf("Caller: %s (PID %d)", e.CallerExe, e.CallerPID)
-				if e.Verifier != "" {
-					details += "  ·  Verifier: " + e.Verifier
-				}
-				if e.Detail != "" {
-					details += "  ·  " + e.Detail
-				}
-				ui.Text(c, details).FontSize(11).TextColor(p.TextSecondary)
 			})
 		})
+	})
 }
 
-func (u *AppUI) viewSettings(c *ui.Context, p palette) {
+// --- TAB 3: SIGNING ACTIVITY TABLE ---
+
+func (u *AppUI) viewActivity(c *ui.Context, p palette) {
+	entries := u.svc.AuditRecent(150)
+
+	ui.Column(c).Fill().Children(func() {
+		ui.Row(c).
+			FillWidth().
+			Padding(10, 16).
+			Gap(10).
+			Background(p.Surface).
+			BorderColor(p.Border).
+			BorderWidth(0, 0, 1, 0).
+			AlignItems(ui.Center).
+			Children(func() {
+				ui.Segmented(c, &u.activityFilter, "All", "Approved", "Cached", "Blocked")
+				ui.Spacer(c)
+				if flatButton(c, p, "act-lock", iconLock, "Lock Cache", false, false, false) {
+					u.svc.LockAll()
+					c.Toast("Cleared all cached approvals")
+				}
+				if flatButton(c, p, "act-clear", iconTrash, "Clear", false, false, len(entries) == 0) {
+					if err := u.svc.ClearAudit(); err != nil {
+						u.setError("Clear log failed: " + err.Error())
+					}
+				}
+			})
+
+		// Table header
+		ui.Row(c).
+			FillWidth().
+			Padding(8, 16).
+			Gap(12).
+			Background(p.Surface).
+			BorderColor(p.Border).
+			BorderWidth(0, 0, 1, 0).
+			Children(func() {
+				ui.Text(c, "Time").FontSize(11.5).FontWeight(600).TextColor(p.TextMuted).Width(135)
+				ui.Text(c, "Decision").FontSize(11.5).FontWeight(600).TextColor(p.TextMuted).Width(92)
+				ui.Text(c, "Key").FontSize(11.5).FontWeight(600).TextColor(p.TextMuted).Width(140)
+				ui.Text(c, "Purpose").FontSize(11.5).FontWeight(600).TextColor(p.TextMuted).Width(185)
+				ui.Text(c, "Caller").FontSize(11.5).FontWeight(600).TextColor(p.TextMuted).Grow(1)
+				ui.Text(c, "Verifier").FontSize(11.5).FontWeight(600).TextColor(p.TextMuted).Width(120)
+			})
+
+		filtered := make([]audit.Entry, 0, len(entries))
+		for _, e := range entries {
+			switch u.activityFilter {
+			case 1:
+				if e.Decision != audit.DecisionApproved {
+					continue
+				}
+			case 2:
+				if e.Decision != audit.DecisionCached && e.Decision != audit.DecisionNotify {
+					continue
+				}
+			case 3:
+				if e.Decision != audit.DecisionDenied && e.Decision != audit.DecisionTimedOut && e.Decision != audit.DecisionError {
+					continue
+				}
+			}
+			filtered = append(filtered, e)
+		}
+
+		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Children(func() {
+				if len(filtered) == 0 {
+					ui.Column(c).FillWidth().Padding(40).Center().Gap(6).Children(func() {
+						ui.Text(c, "No signing events").FontSize(13.5).FontWeight(600).TextColor(p.Text)
+						ui.Text(c, "Sign via ssh, git commit -S, or Test Sign to populate the audit log.").FontSize(12).TextColor(p.TextMuted)
+					})
+					return
+				}
+				for i, e := range filtered {
+					decColor := p.Success
+					switch e.Decision {
+					case audit.DecisionDenied, audit.DecisionTimedOut, audit.DecisionError:
+						decColor = p.Danger
+					case audit.DecisionCached, audit.DecisionNotify:
+						decColor = p.Warning
+					}
+					purpose := e.Purpose
+					if e.SSHUser != "" {
+						purpose += " (" + e.SSHUser + ")"
+					}
+					if e.IsForwarded {
+						purpose = "[fwd] " + purpose
+					}
+					caller := fmt.Sprintf("%s (%d)", filepath.Base(e.CallerExe), e.CallerPID)
+					verifier := e.Verifier
+					if verifier == "" {
+						verifier = "—"
+					}
+
+					ui.Row(c).
+						Key(fmt.Sprintf("aud-%d-%d", i, e.Timestamp.UnixNano())).
+						FillWidth().
+						Padding(8, 16).
+						Gap(12).
+						BorderColor(p.Border).
+						BorderWidth(0, 0, 1, 0).
+						AlignItems(ui.Center).
+						Children(func() {
+							ui.Text(c, e.Timestamp.Local().Format("2006-01-02 15:04:05")).Font(monoFontFamily).FontSize(11.5).FontFeatures("tnum").TextColor(p.TextMuted).Width(135)
+							ui.Row(c).Width(92).Gap(5).AlignItems(ui.Center).Children(func() {
+								dot(c, decColor, 6)
+								ui.Text(c, string(e.Decision)).FontSize(12).FontWeight(500).TextColor(decColor)
+							})
+							ui.Text(c, e.KeyName).Font(monoFontFamily).FontSize(12).TextColor(p.Text).Width(140)
+							ui.Text(c, purpose).FontSize(12).TextColor(func() ui.Color {
+								if e.IsForwarded {
+									return p.Danger
+								}
+								return p.Text
+							}()).Width(185)
+							ui.Text(c, caller).Font(monoFontFamily).FontSize(11.5).FontFeatures("tnum").TextColor(p.TextMuted).Grow(1)
+							ui.Text(c, verifier).Font(monoFontFamily).FontSize(11.5).TextColor(p.TextSubtle).Width(120)
+						})
+				}
+			})
+		})
+	})
+}
+
+// --- TAB 4: HEALTH & PREFERENCES ---
+
+func (u *AppUI) viewHealth(c *ui.Context, p palette) {
 	if !u.settingsLoaded {
 		u.cfgDraft = u.svc.Config()
 		u.timeoutDraft = strconv.Itoa(u.cfgDraft.PromptTimeoutSeconds)
 		u.settingsLoaded = true
 	}
 
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).DragWindow().Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, "Health & Settings").FontSize(22).FontWeight(700).TextColor(p.Text)
-			ui.Text(c, "Hardware keystore readiness, OS identity verifiers, and agent security behavior").FontSize(12).TextColor(p.TextSecondary)
-		})
-		ui.Spacer(c)
-		if ui.Button(c, "Re-run Diagnostics").Clicked() {
-			u.RefreshDoctor()
-			c.Toast("Diagnostics refreshed")
-		}
-	})
-
-	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-		ui.Column(c).FillWidth().Gap(14).Children(func() {
-			// System Diagnostics Card
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).FillWidth().Padding(16, 22).Gap(14).Children(func() {
+			// Platform Diagnostics
 			if doc := u.getDoctor(); doc != nil {
-				cardBox(c, p).Padding(18).Gap(12).Children(func() {
+				ui.Column(c).FillWidth().Gap(10).Children(func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "Platform Diagnostics").FontSize(15).FontWeight(700).TextColor(p.Text)
+						ui.Text(c, "Platform diagnostics").FontSize(15).FontWeight(600).TextColor(p.Text)
 						ui.Spacer(c)
-						pill(c, fmt.Sprintf("%s/%s", doc.OS, doc.Arch), p.Accent, p.AccentSoft, nil)
+						ui.Textf(c, "v%s · %s/%s", doc.Version, doc.OS, doc.Arch).Font(monoFontFamily).FontSize(11.5).TextColor(p.TextMuted)
 					})
-					ui.Text(c, "OpenSSH: "+doc.OpenSSHVersion).FontSize(12).TextColor(p.TextSecondary)
-
-					// Socket box
-					ui.Row(c).FillWidth().Padding(10, 12).Radius(9).Background(p.CodeBg).Border(1, p.Border).AlignItems(ui.Center).Gap(8).Children(func() {
-						ui.Icon(c, iconTerminal).FontSize(14).TextColor(p.TextMuted)
-						ui.Text(c, doc.SocketPath).FontSize(12).Font("monospace").TextColor(p.Text).Grow(1)
-						if ui.Button(c, "Copy SSH_AUTH_SOCK").Clicked() {
+					u.metaRow(c, p, "OpenSSH", doc.OpenSSHVersion, true)
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+						ui.Text(c, "Agent socket").FontSize(12).TextColor(p.TextMuted).Width(116)
+						ui.Text(c, doc.SocketPath).Font(monoFontFamily).FontSize(12).TextColor(p.Text).Grow(1)
+						if flatButton(c, p, "copy-sock", iconCopy, "Copy SSH_AUTH_SOCK", false, false, false) {
 							c.WriteClipboard(fmt.Sprintf(`export SSH_AUTH_SOCK=%q`, doc.SocketPath))
-							c.Toast("Copied export SSH_AUTH_SOCK command")
+							c.Toast("Copied export SSH_AUTH_SOCK")
 						}
 					})
+				})
 
-					ui.Divider(c)
-					ui.Text(c, "KEYSTORE BACKENDS").FontSize(10).FontWeight(700).LetterSpacing(0.8).TextColor(p.TextMuted)
+				hairline(c, p)
+
+				ui.Column(c).FillWidth().Gap(8).Children(func() {
+					ui.Text(c, "Keystore backends").FontSize(13).FontWeight(600).TextColor(p.Text)
 					for _, b := range doc.Backends {
-						u.diagRow(c, p, b.Available, b.DisplayName, b.Detail)
+						u.diagLine(c, p, b.Available, b.DisplayName, b.Detail)
 					}
+				})
 
-					ui.Divider(c)
-					ui.Text(c, "IDENTITY VERIFIERS").FontSize(10).FontWeight(700).LetterSpacing(0.8).TextColor(p.TextMuted)
+				hairline(c, p)
+
+				ui.Column(c).FillWidth().Gap(8).Children(func() {
+					ui.Text(c, "Identity verifiers").FontSize(13).FontWeight(600).TextColor(p.Text)
 					for _, v := range doc.Verifiers {
-						u.diagRow(c, p, v.Available, v.Name, v.Detail)
+						u.diagLine(c, p, v.Available, v.Name, v.Detail)
 					}
 				})
 			}
 
-			// Preferences Card
-			cardBox(c, p).Padding(18).Gap(6).Children(func() {
-				ui.Text(c, "Security & Desktop Preferences").FontSize(15).FontWeight(700).TextColor(p.Text).MarginBottom(4)
+			hairline(c, p)
 
-				switchSettingRow(c, p, "Lock cached approvals on screen lock", "Immediately purges all TTL and session grants when the desktop locks", &u.cfgDraft.LockOnScreenLock)
-				ui.Divider(c)
-				switchSettingRow(c, p, "Lock cached approvals on sleep", "Purges cached approvals before system suspend", &u.cfgDraft.LockOnSleep)
-				ui.Divider(c)
-				switchSettingRow(c, p, "Notify on background/cached signings", "Shows a silent desktop notification whenever a cached or notify-only key signs", &u.cfgDraft.NotifyOnSign)
-				ui.Divider(c)
-				switchSettingRow(c, p, "Notify on blocked or denied signings", "Alerts immediately when a signing request is denied or times out", &u.cfgDraft.NotifyOnDenied)
-				ui.Divider(c)
-				switchSettingRow(c, p, "Allow external ssh-add into memory", "Off by default so all keys stay hardware/keyring managed", &u.cfgDraft.AllowEphemeralSSHAdd)
-				ui.Divider(c)
+			// Preferences
+			ui.Column(c).FillWidth().Gap(10).Children(func() {
+				ui.Text(c, "Security & agent preferences").FontSize(15).FontWeight(600).TextColor(p.Text)
+				u.prefSwitchRow(c, p, "Lock cached approvals on screen lock", "Purge TTL and session grants immediately when the screen locks", &u.cfgDraft.LockOnScreenLock)
+				u.prefSwitchRow(c, p, "Lock cached approvals on sleep", "Purge cached grants before system suspend", &u.cfgDraft.LockOnSleep)
+				u.prefSwitchRow(c, p, "Notify on cached / background signings", "Send a silent OS notification when a cached key signs", &u.cfgDraft.NotifyOnSign)
+				u.prefSwitchRow(c, p, "Notify on denied or timed-out signings", "Alert whenever a signing request is blocked", &u.cfgDraft.NotifyOnDenied)
+				u.prefSwitchRow(c, p, "Allow ephemeral ssh-add keys in memory", "Disabled by default so all keys remain hardware or keyring backed", &u.cfgDraft.AllowEphemeralSSHAdd)
 
-				ui.Row(c).FillWidth().Padding(8, 0).AlignItems(ui.Center).Gap(10).Children(func() {
+				ui.Row(c).FillWidth().Padding(4, 0).AlignItems(ui.Center).Gap(10).Children(func() {
 					ui.Column(c).Gap(2).Grow(1).Children(func() {
-						ui.Text(c, "Verification prompt timeout (seconds)").FontSize(13).FontWeight(500).TextColor(p.Text)
-						ui.Text(c, "Auto-deny signing requests if unanswered within this window (5–300s)").FontSize(11).TextColor(p.TextMuted)
+						ui.Text(c, "Verification timeout (seconds)").FontSize(12.5).FontWeight(500).TextColor(p.Text)
+						ui.Text(c, "Deny signing requests left unanswered after this interval (5–300s)").FontSize(11.5).TextColor(p.TextMuted)
 					})
-					ui.TextInput(c, &u.timeoutDraft).Width(76)
+					ui.TextInput(c, &u.timeoutDraft).Font(monoFontFamily).FontFeatures("tnum").Width(72)
 				})
 
-				ui.Row(c).FillWidth().Padding(10, 0, 0, 0).Children(func() {
-					ui.Spacer(c)
-					if ui.PrimaryButton(c, "Save Preferences").Clicked() {
+				ui.Row(c).FillWidth().Padding(6, 0, 0, 0).Children(func() {
+					ui.Box(c).Grow(1)
+					if flatButton(c, p, "save-prefs", nil, "Save Preferences", true, false, false) {
 						if secs, err := strconv.Atoi(strings.TrimSpace(u.timeoutDraft)); err == nil && secs >= 5 && secs <= 300 {
 							u.cfgDraft.PromptTimeoutSeconds = secs
 						}
 						if err := u.svc.UpdateConfig(u.cfgDraft); err != nil {
-							c.Toast("Save failed: " + err.Error())
+							u.setError("Save preferences failed: " + err.Error())
 						} else {
 							c.Toast("Preferences saved")
 						}
@@ -1094,30 +1469,41 @@ func (u *AppUI) viewSettings(c *ui.Context, p palette) {
 	})
 }
 
-func (u *AppUI) diagRow(c *ui.Context, p palette, ok bool, name, detail string) {
-	fg := p.Success
-	bg := p.SuccessSoft
-	tag := "Ready"
-	ic := iconCheckCircle
+func (u *AppUI) diagLine(c *ui.Context, p palette, ok bool, name, detail string) {
+	col := p.Success
+	status := "ready"
 	if !ok {
-		fg = p.Warning
-		bg = p.WarningSoft
-		tag = "Unavailable"
-		ic = iconAlertTriangle
+		col = p.Warning
+		status = "unavailable"
 	}
-	ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Width(108).AlignItems(ui.Center).Children(func() {
-			pill(c, tag, fg, bg, ic)
+	ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Width(94).Gap(6).AlignItems(ui.Center).Children(func() {
+			dot(c, col, 6)
+			ui.Text(c, status).Font(monoFontFamily).FontSize(11).TextColor(col)
 		})
-		ui.Text(c, name).FontSize(12).FontWeight(600).TextColor(p.Text).Width(145)
-		ui.Text(c, detail).FontSize(12).TextColor(p.TextSecondary).Grow(1)
+		ui.Text(c, name).FontSize(12.5).FontWeight(500).TextColor(p.Text).Width(150)
+		ui.Text(c, detail).FontSize(12).TextColor(p.TextMuted).Grow(1)
 	})
 }
+
+func (u *AppUI) prefSwitchRow(c *ui.Context, p palette, title, desc string, val *bool) {
+	ui.Row(c).FillWidth().Padding(4, 0).Gap(12).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Gap(2).Grow(1).Children(func() {
+			ui.Text(c, title).FontSize(12.5).FontWeight(500).TextColor(p.Text)
+			ui.Text(c, desc).FontSize(11.5).TextColor(p.TextMuted)
+		})
+		ui.Switch(c, val)
+	})
+}
+
+// --- MODALS (Flat, 1px bordered, Radius(6), Esc-dismissible) ---
 
 func (u *AppUI) openGenerateModal() {
 	u.genName = ""
 	u.genComment = ""
 	u.genPIN = ""
+	u.genPINConfirm = ""
+	u.genAutoLoad = true
 	u.genError = ""
 	u.genPolicyMode = string(u.svc.Config().DefaultPolicy.Mode)
 	if u.genPolicyMode == "" {
@@ -1168,36 +1554,31 @@ func (u *AppUI) renderGenerateModal(c *ui.Context, p palette) {
 	}
 
 	ui.Modal(c, &u.showGenModal, func() {
-		ui.Column(c).Width(470).Padding(22).Gap(12).Radius(14).Background(p.Card).Border(1, p.BorderStrong).Shadow(0, 18, 40, 0, p.Shadow).Children(func() {
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Width(34).Height(34).Radius(9).Background(p.AccentSoft).Center().Children(func() {
-					ui.Icon(c, iconKey).FontSize(16).TextColor(p.Accent)
-				})
-				ui.Column(c).Gap(1).Children(func() {
-					ui.Text(c, "Create New SSH Key").FontSize(17).FontWeight(700).TextColor(p.Text)
-					ui.Text(c, "Stored securely in hardware silicon or your OS keyring").FontSize(11).TextColor(p.TextSecondary)
-				})
-			})
+		ui.Column(c).Width(440).Padding(18).Gap(12).Radius(6).Background(p.Canvas).Border(1, p.BorderStrong).Children(func() {
+			ui.Text(c, "Generate new SSH key").FontSize(15).FontWeight(600).TextColor(p.Text)
+			hairline(c, p)
 
-			ui.Field(c, "Key Name", func() {
-				ui.TextInput(c, &u.genName).Placeholder("e.g. work-github or prod-bastion").FillWidth()
+			ui.Field(c, "Key name", func() {
+				ui.TextInput(c, &u.genName).Placeholder("work-github").FillWidth()
 			})
-			ui.Field(c, "Comment (optional)", func() {
-				ui.TextInput(c, &u.genComment).Placeholder("user@host").FillWidth()
+			ui.Field(c, "Comment / email", func() {
+				ui.TextInput(c, &u.genComment).Placeholder("you@company.com").FillWidth()
 			})
-			ui.Field(c, "Storage Backend", func() {
-				if len(backendOpts) == 0 {
-					ui.Text(c, "No available keystore backends found").TextColor(p.Danger)
-				} else {
-					ui.Select(c, &u.genBackend, backendOpts).FillWidth()
+			ui.Row(c).FillWidth().Gap(10).Children(func() {
+				ui.Field(c, "Storage backend", func() {
+					if len(backendOpts) == 0 {
+						ui.Text(c, "None available").TextColor(p.Danger)
+					} else {
+						ui.Select(c, &u.genBackend, backendOpts).FillWidth()
+					}
+				}).Grow(1)
+				if len(algOpts) > 0 {
+					ui.Field(c, "Algorithm", func() {
+						ui.Select(c, &u.genAlgorithm, algOpts).FillWidth()
+					}).Grow(1)
 				}
 			})
-			if len(algOpts) > 0 {
-				ui.Field(c, "Algorithm", func() {
-					ui.Select(c, &u.genAlgorithm, algOpts).FillWidth()
-				})
-			}
-			ui.Field(c, "Identity Verification Policy", func() {
+			ui.Field(c, "Identity verification policy", func() {
 				ui.Select(c, &u.genPolicyMode, []string{
 					string(config.ApprovalAlways),
 					string(config.ApprovalTTL),
@@ -1206,21 +1587,32 @@ func (u *AppUI) renderGenerateModal(c *ui.Context, p palette) {
 				}).FillWidth()
 			})
 			if u.genBackend == string(config.BackendTPM2Native) || u.genBackend == string(config.BackendTPM2Sealed) {
-				ui.Field(c, "Optional TPM Hardware PIN", func() {
-					ui.TextInput(c, &u.genPIN).Password().Placeholder("Leave empty for OS Polkit/biometric verification only").FillWidth()
+				ui.Row(c).FillWidth().Gap(10).Children(func() {
+					ui.Field(c, "TPM PIN (optional)", func() {
+						ui.TextInput(c, &u.genPIN).Password().FillWidth()
+					}).Grow(1)
+					ui.Field(c, "Confirm PIN", func() {
+						ui.TextInput(c, &u.genPINConfirm).Password().FillWidth()
+					}).Grow(1)
 				})
 			}
+			u.prefSwitchRow(c, p, "Auto-load in ssh-agent", "Expose this key in SSHBuddy's ssh-agent immediately", &u.genAutoLoad)
 
 			if u.genError != "" {
 				ui.Text(c, u.genError).FontSize(12).TextColor(p.Danger)
 			}
 
-			ui.Row(c).FillWidth().Gap(8).MarginTop(4).Children(func() {
-				ui.Spacer(c)
-				if ui.Button(c, "Cancel").Clicked() {
+			hairline(c, p)
+			ui.Row(c).FillWidth().Gap(8).Children(func() {
+				ui.Box(c).Grow(1)
+				if flatButton(c, p, "gen-cancel", nil, "Cancel", false, false, false) {
 					u.showGenModal = false
 				}
-				if ui.PrimaryButton(c, "Generate Key").Disabled(len(backendOpts) == 0).Clicked() {
+				if flatButton(c, p, "gen-submit", nil, "Generate Key", true, false, len(backendOpts) == 0) {
+					if u.genPIN != u.genPINConfirm {
+						u.genError = "PIN and confirmation do not match"
+						return
+					}
 					ttl, _ := strconv.Atoi(strings.TrimSpace(u.genTTL))
 					if ttl <= 0 {
 						ttl = 300
@@ -1243,9 +1635,14 @@ func (u *AppUI) renderGenerateModal(c *ui.Context, p palette) {
 					if err != nil {
 						u.genError = err.Error()
 					} else {
-						u.selectedKeyID = meta.ID
+						if !u.genAutoLoad {
+							_, _ = u.svc.SetKeyLoaded(meta.ID, false)
+						}
+						u.selectedKind = "managed"
+						u.selectedRef = meta.ID
 						u.showGenModal = false
 						u.genPIN = ""
+						u.genPINConfirm = ""
 						c.Toast("Generated key " + meta.Name)
 					}
 				}
@@ -1283,42 +1680,19 @@ func (u *AppUI) renderImportModal(c *ui.Context, p palette) {
 	}
 
 	ui.Modal(c, &u.showImportModal, func() {
-		ui.Column(c).Width(480).Padding(22).Gap(12).Radius(14).Background(p.Card).Border(1, p.BorderStrong).Shadow(0, 18, 40, 0, p.Shadow).Children(func() {
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Width(34).Height(34).Radius(9).Background(p.InfoSoft).Center().Children(func() {
-					ui.Icon(c, iconUpload).FontSize(16).TextColor(p.Info)
-				})
-				ui.Column(c).Gap(1).Children(func() {
-					ui.Text(c, "Import Existing SSH Key").FontSize(17).FontWeight(700).TextColor(p.Text)
-					ui.Text(c, "Migrate plaintext ~/.ssh/id_* files into secure storage").FontSize(11).TextColor(p.TextSecondary)
-				})
-			})
+		ui.Column(c).Width(440).Padding(18).Gap(12).Radius(6).Background(p.Canvas).Border(1, p.BorderStrong).Children(func() {
+			ui.Text(c, "Import existing SSH key").FontSize(15).FontWeight(600).TextColor(p.Text)
+			hairline(c, p)
 
-			if doc := u.getDoctor(); doc != nil && doc.SSHConfig != nil && len(doc.SSHConfig.PlaintextKeys) > 0 {
-				ui.Column(c).Gap(4).Children(func() {
-					ui.Text(c, "Discovered keys in ~/.ssh/:").FontSize(11).TextColor(p.TextMuted)
-					ui.Row(c).Wrap().Gap(6).Children(func() {
-						for _, pk := range doc.SSHConfig.PlaintextKeys {
-							if ui.Button(c, pk.Name).Clicked() {
-								u.importPath = pk.Path
-								if u.importName == "" {
-									u.importName = pk.Name
-								}
-							}
-						}
-					})
-				})
-			}
-
-			ui.Field(c, "Private Key Path", func() {
-				ui.TextInput(c, &u.importPath).Placeholder("~/.ssh/id_ed25519").FillWidth()
+			ui.Field(c, "Private key file path", func() {
+				ui.TextInput(c, &u.importPath).Font(monoFontFamily).Placeholder("~/.ssh/id_ed25519").FillWidth()
 			})
-			ui.Field(c, "Key Name", func() {
-				ui.TextInput(c, &u.importName).Placeholder("e.g. legacy-work").FillWidth()
+			ui.Field(c, "Key name", func() {
+				ui.TextInput(c, &u.importName).Placeholder("legacy-work").FillWidth()
 			})
-			ui.Field(c, "Target Backend", func() {
+			ui.Field(c, "Target backend", func() {
 				if len(backendOpts) == 0 {
-					ui.Text(c, "No available backend supports key import").TextColor(p.Danger)
+					ui.Text(c, "No available backend supports import").TextColor(p.Danger)
 				} else {
 					ui.Select(c, &u.importBackend, backendOpts).FillWidth()
 				}
@@ -1326,18 +1700,19 @@ func (u *AppUI) renderImportModal(c *ui.Context, p palette) {
 			ui.Field(c, "Passphrase (if encrypted)", func() {
 				ui.TextInput(c, &u.importPassphrase).Password().FillWidth()
 			})
-			switchSettingRow(c, p, "Shred original plaintext file after import", "Overwrites with zeros and removes the old disk key", &u.importDeleteSrc)
+			u.prefSwitchRow(c, p, "Shred original file after import", "Overwrite with zeros and delete the disk key", &u.importDeleteSrc)
 
 			if u.importError != "" {
 				ui.Text(c, u.importError).FontSize(12).TextColor(p.Danger)
 			}
 
-			ui.Row(c).FillWidth().Gap(8).MarginTop(4).Children(func() {
-				ui.Spacer(c)
-				if ui.Button(c, "Cancel").Clicked() {
+			hairline(c, p)
+			ui.Row(c).FillWidth().Gap(8).Children(func() {
+				ui.Box(c).Grow(1)
+				if flatButton(c, p, "imp-cancel", nil, "Cancel", false, false, false) {
 					u.showImportModal = false
 				}
-				if ui.PrimaryButton(c, "Import Key").Disabled(len(backendOpts) == 0).Clicked() {
+				if flatButton(c, p, "imp-submit", nil, "Import Key", true, false, len(backendOpts) == 0) {
 					meta, err := u.svc.ImportKeyFromFile(
 						context.Background(),
 						strings.TrimSpace(u.importPath),
@@ -1352,11 +1727,68 @@ func (u *AppUI) renderImportModal(c *ui.Context, p palette) {
 					if err != nil {
 						u.importError = err.Error()
 					} else {
-						u.selectedKeyID = meta.ID
+						u.selectedKind = "managed"
+						u.selectedRef = meta.ID
 						u.showImportModal = false
 						u.importPassphrase = ""
 						u.RefreshDoctor()
 						c.Toast("Imported key " + meta.Name)
+					}
+				}
+			})
+		})
+	})
+}
+
+func (u *AppUI) openDeleteModal(kind, ref, name string) {
+	u.deleteKind = kind
+	u.deleteRef = ref
+	u.deleteTargetName = name
+	u.deleteConfirmTxt = ""
+	u.deleteError = ""
+	u.showDeleteModal = true
+}
+
+func (u *AppUI) renderDeleteModal(c *ui.Context, p palette) {
+	if !u.showDeleteModal {
+		return
+	}
+	matches := strings.TrimSpace(u.deleteConfirmTxt) == u.deleteTargetName
+
+	ui.Modal(c, &u.showDeleteModal, func() {
+		ui.Column(c).Width(420).Padding(18).Gap(12).Radius(6).Background(p.Canvas).Border(1, p.Danger.Alpha(0.6)).Children(func() {
+			ui.Text(c, "Delete SSH key permanently").FontSize(15).FontWeight(600).TextColor(p.Danger)
+			ui.Textf(c, "This action cannot be undone. Type %q to confirm permanent deletion.", u.deleteTargetName).FontSize(12).TextColor(p.TextMuted)
+
+			ui.TextInput(c, &u.deleteConfirmTxt).Font(monoFontFamily).Placeholder(u.deleteTargetName).FillWidth()
+
+			if u.deleteError != "" {
+				ui.Text(c, u.deleteError).FontSize(12).TextColor(p.Danger)
+			}
+
+			hairline(c, p)
+			ui.Row(c).FillWidth().Gap(8).Children(func() {
+				ui.Box(c).Grow(1)
+				if flatButton(c, p, "del-cancel", nil, "Cancel", false, false, false) {
+					u.showDeleteModal = false
+				}
+				if flatButton(c, p, "del-confirm", iconTrash, "Delete permanently", false, true, !matches) {
+					var err error
+					if u.deleteKind == "managed" {
+						err = u.svc.DeleteKey(context.Background(), u.deleteRef)
+					} else {
+						err = u.svc.DeleteLocalKey(u.deleteRef)
+					}
+					if err != nil {
+						u.deleteError = err.Error()
+					} else {
+						if u.selectedRef == u.deleteRef {
+							u.selectedRef = ""
+							u.selectedKind = ""
+						}
+						u.showDeleteModal = false
+						u.RefreshDoctor()
+						c.Toast("Deleted " + u.deleteTargetName)
 					}
 				}
 			})
@@ -1424,51 +1856,48 @@ func (u *AppUI) renderHostModal(c *ui.Context, p palette) {
 	}
 
 	ui.Modal(c, &u.showHostModal, func() {
-		ui.Column(c).Width(470).Padding(22).Gap(12).Radius(14).Background(p.Card).Border(1, p.BorderStrong).Shadow(0, 18, 40, 0, p.Shadow).Children(func() {
-			title := "Add SSH Host Binding"
+		ui.Column(c).Width(440).Padding(18).Gap(12).Radius(6).Background(p.Canvas).Border(1, p.BorderStrong).Children(func() {
+			title := "Add SSH host binding"
 			if u.hostEditID != "" {
-				title = "Edit SSH Host Binding"
+				title = "Edit SSH host binding"
 			}
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Width(34).Height(34).Radius(9).Background(p.AccentSoft).Center().Children(func() {
-					ui.Icon(c, iconServer).FontSize(16).TextColor(p.Accent)
-				})
-				ui.Text(c, title).FontSize(17).FontWeight(700).TextColor(p.Text)
-			})
+			ui.Text(c, title).FontSize(15).FontWeight(600).TextColor(p.Text)
+			hairline(c, p)
 
-			ui.Field(c, "Host Pattern", func() {
-				ui.TextInput(c, &u.hostPattern).Placeholder("e.g. github.com or *.prod.internal").FillWidth()
+			ui.Field(c, "Host pattern", func() {
+				ui.TextInput(c, &u.hostPattern).Font(monoFontFamily).Placeholder("github.com or *.prod.internal").FillWidth()
 			})
-			ui.Field(c, "Managed Key", func() {
+			ui.Field(c, "Identity key", func() {
 				if len(opts) == 0 {
-					ui.Text(c, "Create an SSH key first").TextColor(p.Danger)
+					ui.Text(c, "Create a managed key first").TextColor(p.Danger)
 				} else {
 					ui.Select(c, &u.hostKeyLabel, opts).FillWidth()
 				}
 			})
 			ui.Row(c).FillWidth().Gap(10).Children(func() {
 				ui.Field(c, "HostName (optional)", func() {
-					ui.TextInput(c, &u.hostName).Placeholder("10.0.0.5").FillWidth()
+					ui.TextInput(c, &u.hostName).Font(monoFontFamily).Placeholder("10.0.0.5").FillWidth()
 				}).Grow(1)
 				ui.Field(c, "Port", func() {
-					ui.TextInput(c, &u.hostPort).Width(74)
+					ui.TextInput(c, &u.hostPort).Font(monoFontFamily).FontFeatures("tnum").Width(72)
 				})
 			})
 			ui.Field(c, "User (optional)", func() {
-				ui.TextInput(c, &u.hostUser).Placeholder("git / deploy").FillWidth()
+				ui.TextInput(c, &u.hostUser).Font(monoFontFamily).Placeholder("git / deploy").FillWidth()
 			})
-			switchSettingRow(c, p, "Enable ForwardAgent", "SSHBuddy enforces interactive confirmation on all forwarded signing requests", &u.hostForward)
+			u.prefSwitchRow(c, p, "Enable ForwardAgent", "Forwarded signing requests always prompt interactively", &u.hostForward)
 
 			if u.hostError != "" {
 				ui.Text(c, u.hostError).FontSize(12).TextColor(p.Danger)
 			}
 
-			ui.Row(c).FillWidth().Gap(8).MarginTop(4).Children(func() {
-				ui.Spacer(c)
-				if ui.Button(c, "Cancel").Clicked() {
+			hairline(c, p)
+			ui.Row(c).FillWidth().Gap(8).Children(func() {
+				ui.Box(c).Grow(1)
+				if flatButton(c, p, "host-cancel", nil, "Cancel", false, false, false) {
 					u.showHostModal = false
 				}
-				if ui.PrimaryButton(c, "Save Host").Disabled(len(opts) == 0).Clicked() {
+				if flatButton(c, p, "host-save", nil, "Save Host", true, false, len(opts) == 0) {
 					port, _ := strconv.Atoi(strings.TrimSpace(u.hostPort))
 					_, err := u.svc.UpsertHost(config.HostBinding{
 						ID:           u.hostEditID,
@@ -1484,7 +1913,8 @@ func (u *AppUI) renderHostModal(c *ui.Context, p palette) {
 						u.hostError = err.Error()
 					} else {
 						u.showHostModal = false
-						c.Toast("Saved host binding " + u.hostPattern)
+						u.rawConfigLoaded = false
+						c.Toast("Saved host " + u.hostPattern)
 					}
 				}
 			})
@@ -1492,24 +1922,18 @@ func (u *AppUI) renderHostModal(c *ui.Context, p palette) {
 	})
 }
 
-func (u *AppUI) renderPreviewModal(c *ui.Context, p palette) {
-	if !u.showPreviewOpen {
+func (u *AppUI) renderHostsConfModal(c *ui.Context, p palette) {
+	if !u.showHostsConf {
 		return
 	}
-	combined := fmt.Sprintf("=== ~/.ssh/config ===\n%s\n=== ~/.ssh/sshbuddy/hosts.conf ===\n%s\n=== ~/.ssh/sshbuddy/default.conf ===\n%s",
-		u.previewMain, u.previewHosts, u.previewDefault)
-
-	ui.Modal(c, &u.showPreviewOpen, func() {
-		ui.Column(c).Width(640).Height(500).Padding(22).Gap(12).Radius(14).Background(p.Card).Border(1, p.BorderStrong).Shadow(0, 18, 40, 0, p.Shadow).Children(func() {
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconEye).FontSize(18).TextColor(p.Accent)
-				ui.Text(c, "Managed ~/.ssh/config Preview").FontSize(17).FontWeight(700).TextColor(p.Text)
-			})
-			ui.TextArea(c, &combined).ReadOnly(true).Font("monospace").FontSize(12).Grow(1).FillWidth()
-			ui.Row(c).FillWidth().Gap(8).Children(func() {
-				ui.Spacer(c)
-				if ui.PrimaryButton(c, "Close").Clicked() {
-					u.showPreviewOpen = false
+	ui.Modal(c, &u.showHostsConf, func() {
+		ui.Column(c).Width(580).Height(420).Padding(18).Gap(10).Radius(6).Background(p.Canvas).Border(1, p.BorderStrong).Children(func() {
+			ui.Text(c, "Managed ~/.ssh/sshbuddy/hosts.conf").Font(monoFontFamily).FontSize(13).FontWeight(600).TextColor(p.Text)
+			ui.TextArea(c, &u.hostsConfText).ReadOnly(true).Font(monoFontFamily).FontSize(11.5).Grow(1).FillWidth()
+			ui.Row(c).FillWidth().Children(func() {
+				ui.Box(c).Grow(1)
+				if flatButton(c, p, "hconf-close", nil, "Close", true, false, false) {
+					u.showHostsConf = false
 				}
 			})
 		})
@@ -1517,39 +1941,30 @@ func (u *AppUI) renderPreviewModal(c *ui.Context, p palette) {
 }
 
 func (u *AppUI) renderGitModal(c *ui.Context, p palette) {
-	if !u.gitModalOpen {
+	if !u.showGitModal {
 		return
 	}
 	cmds := strings.Join(sshconfig.GitSigningCommands(u.gitTargetKey, u.svc.Paths().AgentSocket), "\n")
-
-	ui.Modal(c, &u.gitModalOpen, func() {
-		ui.Column(c).Width(560).Padding(22).Gap(12).Radius(14).Background(p.Card).Border(1, p.BorderStrong).Shadow(0, 18, 40, 0, p.Shadow).Children(func() {
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Width(34).Height(34).Radius(9).Background(p.AccentSoft).Center().Children(func() {
-					ui.Icon(c, iconGit).FontSize(17).TextColor(p.Accent)
-				})
-				ui.Column(c).Gap(1).Children(func() {
-					ui.Text(c, "Git SSH Commit Signing").FontSize(17).FontWeight(700).TextColor(p.Text)
-					ui.Text(c, "Key: "+u.gitTargetKey.Name).FontSize(11).TextColor(p.TextSecondary)
-				})
-			})
-			ui.TextArea(c, &cmds).ReadOnly(true).Font("monospace").FontSize(12).Height(115).FillWidth()
+	ui.Modal(c, &u.showGitModal, func() {
+		ui.Column(c).Width(540).Padding(18).Gap(12).Radius(6).Background(p.Canvas).Border(1, p.BorderStrong).Children(func() {
+			ui.Text(c, "Git SSH commit signing — "+u.gitTargetKey.Name).FontSize(14).FontWeight(600).TextColor(p.Text)
+			ui.TextArea(c, &cmds).ReadOnly(true).Font(monoFontFamily).FontSize(11.5).Height(105).FillWidth()
 			ui.Row(c).FillWidth().Gap(8).Children(func() {
-				if ui.Button(c, "Copy Commands").Clicked() {
+				if flatButton(c, p, "git-copy", iconCopy, "Copy Commands", false, false, false) {
 					c.WriteClipboard(cmds)
 					c.Toast("Copied Git SSH signing commands")
 				}
-				if ui.PrimaryButton(c, "Apply to Global Git Config").Clicked() {
+				if flatButton(c, p, "git-apply", nil, "Apply to Global Git Config", true, false, false) {
 					if err := sshconfig.ApplyGitSigning(u.gitTargetKey); err != nil {
-						c.Toast("Git config failed: " + err.Error())
+						u.setError("Git config failed: " + err.Error())
 					} else {
+						u.showGitModal = false
 						c.Toast("Configured global Git SSH signing")
-						u.gitModalOpen = false
 					}
 				}
 				ui.Spacer(c)
-				if ui.Button(c, "Close").Clicked() {
-					u.gitModalOpen = false
+				if flatButton(c, p, "git-close", nil, "Close", false, false, false) {
+					u.showGitModal = false
 				}
 			})
 		})
@@ -1567,50 +1982,51 @@ func (u *AppUI) renderVerifyModal(c *ui.Context, p palette) {
 	open := true
 	sc := pending.SignContext
 
+	borderCol := p.BorderStrong
+	if sc.IsForwarded {
+		borderCol = p.Danger
+	}
+
 	ui.Modal(c, &open, func() {
-		ui.Column(c).Width(470).Padding(22).Gap(14).Radius(14).Background(p.Card).Border(2, p.Accent).Shadow(0, 20, 44, 0, p.Shadow).Children(func() {
-			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Width(42).Height(42).Radius(12).Gradient(p.Accent, p.AccentEnd, 135).Center().Children(func() {
-					ui.Icon(c, iconFingerprint).FontSize(22).TextColor(p.AccentText)
-				})
-				ui.Column(c).Gap(2).Children(func() {
-					ui.Text(c, sc.PromptTitle()).FontSize(17).FontWeight(700).TextColor(p.Text)
-					ui.Text(c, "Confirm identity before signing with your private key").FontSize(11).TextColor(p.TextSecondary)
-				})
+		ui.Column(c).Width(450).Padding(18).Gap(12).Radius(6).Background(p.Canvas).Border(1, borderCol).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, iconFingerprint).FontSize(16).TextColor(p.Accent)
+				ui.Text(c, sc.PromptTitle()).FontSize(15).FontWeight(600).TextColor(p.Text)
 			})
 
 			if sc.IsForwarded {
-				ui.Row(c).FillWidth().Padding(9, 12).Gap(8).Radius(9).Background(p.DangerSoft).Border(1, p.Danger.Alpha(0.5)).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconAlertTriangle).FontSize(16).TextColor(p.Danger)
-					ui.Text(c, "WARNING: Remote Forwarded SSH Agent Request").FontSize(12).FontWeight(700).TextColor(p.Danger)
+				ui.Row(c).FillWidth().Padding(8, 10).Gap(8).Radius(4).Background(p.DangerSubtle).Border(1, p.Danger.Alpha(0.45)).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, iconAlertTriangle).FontSize(14).TextColor(p.Danger)
+					ui.Text(c, "Remote forwarded SSH agent request").FontSize(12).FontWeight(600).TextColor(p.Danger)
 				})
 			}
 
-			// Structured context box
-			ui.Column(c).FillWidth().Padding(12).Gap(6).Radius(10).Background(p.CodeBg).Border(1, p.Border).Children(func() {
-				u.kvLine(c, p, "Key", fmt.Sprintf("%s (%s)", sc.Key.Name, sc.Key.Backend.DisplayName()))
-				u.kvLine(c, p, "Purpose", sc.Purpose)
+			ui.Column(c).FillWidth().Padding(10, 12).Gap(6).Radius(6).Background(p.Surface).Border(1, p.Border).Children(func() {
+				u.metaRow(c, p, "Key", fmt.Sprintf("%s (%s)", sc.Key.Name, sc.Key.Backend.DisplayName()), false)
+				u.metaRow(c, p, "Purpose", sc.Purpose, false)
 				if sc.SSHUser != "" {
-					u.kvLine(c, p, "SSH User", sc.SSHUser)
+					u.metaRow(c, p, "SSH user", sc.SSHUser, true)
 				}
-				u.kvLine(c, p, "Caller", sc.Caller.DisplayName())
+				u.metaRow(c, p, "Caller", sc.Caller.DisplayName(), true)
 				if sc.Caller.Cmdline != "" {
-					u.kvLine(c, p, "Command", sc.Caller.Cmdline)
+					u.metaRow(c, p, "Command", sc.Caller.Cmdline, true)
 				}
 			})
 
 			if sc.RequirePIN {
-				ui.Field(c, "TPM Hardware PIN", func() {
+				ui.Field(c, "TPM hardware PIN", func() {
 					ui.TextInput(c, &u.modalPIN).Password().Placeholder("Enter TPM PIN").FillWidth()
 				})
 			}
 
-			ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
-				if ui.Button(c, "Deny").TextColor(p.Danger).Clicked() {
+			hairline(c, p)
+			ui.Row(c).FillWidth().Gap(8).Children(func() {
+				ui.Box(c).Grow(1)
+				if flatButton(c, p, "ver-deny", nil, "Deny", false, true, false) {
 					u.modalPIN = ""
 					u.modal.Respond(false, "")
 				}
-				if ui.PrimaryButton(c, "Authorize Sign").Clicked() {
+				if flatButton(c, p, "ver-ok", nil, "Authorize Sign", true, false, false) {
 					pin := u.modalPIN
 					u.modalPIN = ""
 					u.modal.Respond(true, pin)
@@ -1624,39 +2040,11 @@ func (u *AppUI) renderVerifyModal(c *ui.Context, p palette) {
 	}
 }
 
-func (u *AppUI) kvLine(c *ui.Context, p palette, k, v string) {
-	ui.Row(c).FillWidth().Gap(8).Children(func() {
-		ui.Text(c, k).FontSize(11).FontWeight(600).TextColor(p.TextMuted).Width(68)
-		ui.Text(c, v).FontSize(12).TextColor(p.Text).Grow(1)
-	})
-}
-
-func shortAlgo(algo string) string {
-	switch algo {
-	case "ecdsa-sha2-nistp256":
-		return "ECDSA P-256"
-	case "ecdsa-sha2-nistp384":
-		return "ECDSA P-384"
-	case "ssh-ed25519":
-		return "Ed25519"
-	case "ssh-rsa":
-		return "RSA"
-	default:
-		return algo
+func shortenHome(p, home string) string {
+	if home != "" && strings.HasPrefix(p, home) {
+		return "~" + strings.TrimPrefix(p, home)
 	}
-}
-
-func policyColor(p palette, mode config.ApprovalMode) ui.Color {
-	switch mode {
-	case config.ApprovalAlways, "":
-		return p.Success
-	case config.ApprovalTTL:
-		return p.Accent
-	case config.ApprovalSession:
-		return p.Info
-	default:
-		return p.Warning
-	}
+	return p
 }
 
 func policyModeToIndex(mode config.ApprovalMode) int {
@@ -1688,13 +2076,13 @@ func indexToPolicyMode(i int) config.ApprovalMode {
 func policyExplanation(pol config.ApprovalPolicy) string {
 	switch pol.Mode {
 	case config.ApprovalTTL:
-		return fmt.Sprintf("Caches your approval for %d minutes (immediately cleared on screen lock/sleep). Forwarded SSH agents always prompt.", int(pol.EffectiveTTL().Minutes()))
+		return fmt.Sprintf("Caches verification for %d minutes (cleared on screen lock/sleep). Forwarded agents always prompt.", int(pol.EffectiveTTL().Minutes()))
 	case config.ApprovalSession:
-		return "Prompts once per unlocked desktop session (cleared on screen lock/sleep). Forwarded SSH agents always prompt."
+		return "Prompts once per unlocked desktop session. Forwarded agents always prompt."
 	case config.ApprovalNotifyOnly:
-		return "Signs local requests immediately with a desktop notification (lower security). Forwarded SSH agents still require interactive confirmation."
+		return "Signs local requests with a notification. Forwarded agents still prompt interactively."
 	default:
-		return "Highest security: triggers your native OS verification popup (Polkit/fprintd or Touch ID) on every signing request."
+		return "Triggers native OS verification (Polkit/fprintd or Touch ID) on every signing request."
 	}
 }
 

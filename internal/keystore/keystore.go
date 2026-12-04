@@ -372,6 +372,22 @@ func (r *Registry) UpdatePolicy(keyID string, policy config.ApprovalPolicy) (*co
 	return &cp, nil
 }
 
+// SetLoaded toggles whether a managed key is active/loaded in the SSH agent.
+func (r *Registry) SetLoaded(keyID string, loaded bool) (*config.KeyMetadata, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	k, ok := r.keys[keyID]
+	if !ok {
+		return nil, fmt.Errorf("key %s not found", keyID)
+	}
+	k.Unloaded = !loaded
+	if err := r.saveLocked(); err != nil {
+		return nil, err
+	}
+	cp := *k
+	return &cp, nil
+}
+
 // MarkUsed records the last-used timestamp for a key.
 func (r *Registry) MarkUsed(keyID string) {
 	r.mu.Lock()

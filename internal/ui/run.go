@@ -228,20 +228,19 @@ func RunDesktop() error {
 			rebuildTrayMenu()
 		}
 
-		// Create modernized main application window with integrated title bar & macOS vibrancy.
+		// Create main application window with integrated title bar and neutral Zinc background.
 		winOpts := mygo.WindowOptions{
 			Title:           "SSHBuddy",
-			Width:           1120,
-			Height:          740,
-			MinWidth:        900,
-			MinHeight:       580,
+			Width:           1080,
+			Height:          680,
+			MinWidth:        860,
+			MinHeight:       540,
 			TitleBarStyle:   mygo.TitleBarHiddenInset,
-			BackgroundColor: "light-dark(#F4F6FB, #0B0F19)",
+			BackgroundColor: "light-dark(#FFFFFF, #09090B)",
 			Content:         ui.View(appUI.View),
 		}
 		if runtime.GOOS == "darwin" {
-			winOpts.Vibrancy = mygo.VibrancySidebar
-			winOpts.TrafficLightPosition = &mygo.Point{X: 16, Y: 16}
+			winOpts.TrafficLightPosition = &mygo.Point{X: 14, Y: 12}
 		}
 
 		w := mygo.NewWindow(winOpts)

@@ -83,6 +83,7 @@ type KeyMetadata struct {
 	Fingerprint string         `json:"fingerprint"`
 	PublicKey   string         `json:"public_key"`
 	HasPIN      bool           `json:"has_pin,omitempty"`
+	Unloaded    bool           `json:"unloaded,omitempty"`
 	Policy      ApprovalPolicy `json:"policy"`
 	CreatedAt   time.Time      `json:"created_at"`
 	LastUsedAt  *time.Time     `json:"last_used_at,omitempty"`

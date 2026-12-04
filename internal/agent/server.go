@@ -204,6 +204,9 @@ func (c *connAgent) List() ([]*agent.Key, error) {
 	managed := c.server.registry.List()
 	keys := make([]*agent.Key, 0, len(managed))
 	for _, m := range managed {
+		if m.Unloaded {
+			continue
+		}
 		pub, err := keystore.ParseAuthorizedPublicKey(m.PublicKey)
 		if err != nil {
 			continue
@@ -236,6 +239,9 @@ func (c *connAgent) Sign(key ssh.PublicKey, data []byte) (*ssh.Signature, error)
 
 func (c *connAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.SignatureFlags) (*ssh.Signature, error) {
 	meta, ok := c.server.registry.FindByPublicKey(key)
+	if ok && meta.Unloaded {
+		return nil, fmt.Errorf("key %s is currently unloaded from sshbuddy agent", meta.Name)
+	}
 	if !ok {
 		c.server.mu.RLock()
 		allowEph := c.server.allowEphemeralSSHAdd

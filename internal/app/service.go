@@ -38,6 +38,7 @@ type StatusSnapshot struct {
 	AgentRunning    bool   `json:"agent_running"`
 	SocketPath      string `json:"socket_path"`
 	KeyCount        int    `json:"key_count"`
+	LoadedKeyCount  int    `json:"loaded_key_count"`
 	HostCount       int    `json:"host_count"`
 	CachedApprovals int    `json:"cached_approvals"`
 	ManagedSSH      bool   `json:"managed_ssh"`
@@ -225,13 +226,21 @@ func (s *Service) Stop() error {
 // Status returns a snapshot of current runtime status.
 func (s *Service) Status() StatusSnapshot {
 	cfg := s.Config()
+	keys := s.registry.List()
+	loaded := 0
+	for _, k := range keys {
+		if !k.Unloaded {
+			loaded++
+		}
+	}
 	return StatusSnapshot{
 		Version:         Version,
 		OS:              runtime.GOOS,
 		Arch:            runtime.GOARCH,
 		AgentRunning:    s.agentSrv.IsRunning(),
 		SocketPath:      s.paths.AgentSocket,
-		KeyCount:        len(s.registry.List()),
+		KeyCount:        len(keys),
+		LoadedKeyCount:  loaded,
 		HostCount:       len(s.Hosts()),
 		CachedApprovals: s.policy.CachedCount(),
 		ManagedSSH:      cfg.ManageSSHConfig,
@@ -333,6 +342,52 @@ func (s *Service) UpdateKeyPolicy(keyID string, pol config.ApprovalPolicy) (*con
 	s.policy.InvalidateKey(keyID)
 	s.notifyChanged()
 	return meta, nil
+}
+
+// SetKeyLoaded loads or unloads a managed key in the running SSHBuddy agent.
+func (s *Service) SetKeyLoaded(keyID string, loaded bool) (*config.KeyMetadata, error) {
+	meta, err := s.registry.SetLoaded(keyID, loaded)
+	if err != nil {
+		return nil, err
+	}
+	if !loaded {
+		s.policy.InvalidateKey(keyID)
+	}
+	s.notifyChanged()
+	return meta, nil
+}
+
+// FixLocalKeyPermissions applies chmod 0600 to a local ~/.ssh private key safely.
+func (s *Service) FixLocalKeyPermissions(path string) error {
+	if err := sshconfig.FixKeyPermissions(path); err != nil {
+		return err
+	}
+	s.notifyChanged()
+	return nil
+}
+
+// DeleteLocalKey securely deletes a local ~/.ssh private key and its sibling .pub file if present.
+func (s *Service) DeleteLocalKey(path string) error {
+	if err := secureDeleteFile(path); err != nil {
+		return err
+	}
+	_ = os.Remove(path + ".pub")
+	s.notifyChanged()
+	return nil
+}
+
+// ReadRawSSHConfig reads the raw contents of ~/.ssh/config.
+func (s *Service) ReadRawSSHConfig() (string, error) {
+	return s.sshMgr.ReadRawConfig()
+}
+
+// SaveRawSSHConfig validates and atomically writes raw ~/.ssh/config content.
+func (s *Service) SaveRawSSHConfig(content string) error {
+	if err := s.sshMgr.SaveRawConfig(content); err != nil {
+		return err
+	}
+	s.notifyChanged()
+	return nil
 }
 
 // DeleteKey deletes a key from its backend and updates ~/.ssh/config.

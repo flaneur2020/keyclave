@@ -43,12 +43,19 @@ type InspectionReport struct {
 	PlaintextKeys   []PlaintextKey   `json:"plaintext_keys"`
 }
 
-// PlaintextKey describes an existing private key file found in ~/.ssh/ eligible for migration.
+// PlaintextKey describes an existing private key file found in ~/.ssh/ eligible for inspection or migration.
 type PlaintextKey struct {
-	Path      string `json:"path"`
-	Name      string `json:"name"`
-	Encrypted bool   `json:"encrypted"`
-	Algorithm string `json:"algorithm,omitempty"`
+	Path         string    `json:"path"`
+	PubPath      string    `json:"pub_path,omitempty"`
+	Name         string    `json:"name"`
+	Encrypted    bool      `json:"encrypted"`
+	Algorithm    string    `json:"algorithm,omitempty"`
+	Fingerprint  string    `json:"fingerprint,omitempty"`
+	PublicKey    string    `json:"public_key,omitempty"`
+	Comment      string    `json:"comment,omitempty"`
+	Mode         uint32    `json:"mode"`
+	InsecurePerm bool      `json:"insecure_perm"`
+	ModTime      time.Time `json:"mod_time"`
 }
 
 // Manager safely manages ~/.ssh/config via sentinel-bounded Include directives and
@@ -429,6 +436,50 @@ func (m *Manager) Inspect(bindings []config.HostBinding) (*InspectionReport, err
 	return rep, nil
 }
 
+// ReadRawConfig returns the current contents of ~/.ssh/config.
+func (m *Manager) ReadRawConfig() (string, error) {
+	return m.readMainConfig()
+}
+
+// SaveRawConfig validates raw ~/.ssh/config text with `ssh -F <tmp> -G localhost`,
+// backs up the previous file, and writes atomically with mode 0600.
+func (m *Manager) SaveRawConfig(content string) error {
+	if err := m.paths.EnsureDirs(); err != nil {
+		return err
+	}
+	if err := refuseSymlink(m.paths.SSHConfig); err != nil {
+		return err
+	}
+	if err := m.validateWithOpenSSH(content); err != nil {
+		return fmt.Errorf("OpenSSH validation failed: %w", err)
+	}
+	existing, err := m.readMainConfig()
+	if err != nil {
+		return err
+	}
+	if existing != "" && existing != content {
+		if err := m.backupMainConfig([]byte(existing)); err != nil {
+			return err
+		}
+	}
+	return config.AtomicWriteFile(m.paths.SSHConfig, []byte(content), 0o600)
+}
+
+// FixKeyPermissions safely sets a regular non-symlink key file's permissions to 0600.
+func FixKeyPermissions(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to chmod symlink %s", path)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("refusing to chmod non-regular file %s", path)
+	}
+	return os.Chmod(path, 0o600)
+}
+
 func scanPlaintextSSHKeys(sshDir string) []PlaintextKey {
 	entries, err := os.ReadDir(sshDir)
 	if err != nil {
@@ -446,17 +497,32 @@ func scanPlaintextSSHKeys(sshDir string) []PlaintextKey {
 			continue
 		}
 		full := filepath.Join(sshDir, e.Name())
-		info, err := e.Info()
-		if err != nil || info.Size() > 64*1024 {
+		info, err := os.Lstat(full)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() > 64*1024 {
 			continue
 		}
 		data, err := os.ReadFile(full)
 		if err != nil || !bytes.Contains(data, []byte("PRIVATE KEY-----")) {
 			continue
 		}
+		perm := uint32(info.Mode().Perm())
 		pk := PlaintextKey{
-			Path: full,
-			Name: e.Name(),
+			Path:         full,
+			Name:         e.Name(),
+			Mode:         perm,
+			InsecurePerm: perm != 0o600,
+			ModTime:      info.ModTime().UTC(),
+		}
+		// Prefer sibling .pub file for public key/comment without decrypting private material.
+		pubCandidate := full + ".pub"
+		if pubBytes, err := os.ReadFile(pubCandidate); err == nil {
+			if pub, comment, _, _, err := ssh.ParseAuthorizedKey(pubBytes); err == nil {
+				pk.PubPath = pubCandidate
+				pk.Algorithm = pub.Type()
+				pk.Fingerprint = ssh.FingerprintSHA256(pub)
+				pk.PublicKey = strings.TrimSpace(string(pubBytes))
+				pk.Comment = comment
+			}
 		}
 		raw, parseErr := ssh.ParseRawPrivateKey(data)
 		if parseErr != nil {
@@ -465,7 +531,15 @@ func scanPlaintextSSHKeys(sshDir string) []PlaintextKey {
 				pk.Encrypted = true
 			}
 		} else if signer, err := ssh.NewSignerFromKey(raw); err == nil {
-			pk.Algorithm = signer.PublicKey().Type()
+			if pk.Algorithm == "" {
+				pk.Algorithm = signer.PublicKey().Type()
+			}
+			if pk.Fingerprint == "" {
+				pk.Fingerprint = ssh.FingerprintSHA256(signer.PublicKey())
+			}
+			if pk.PublicKey == "" {
+				pk.PublicKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
+			}
 		}
 		found = append(found, pk)
 	}

@@ -2,6 +2,8 @@ package ui
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -9,6 +11,7 @@ import (
 	"time"
 
 	mygoui "github.com/egoist/mygo/ui"
+	"golang.org/x/crypto/ssh"
 
 	"github.com/sshbuddy/sshbuddy/internal/app"
 	"github.com/sshbuddy/sshbuddy/internal/auth"
@@ -36,7 +39,7 @@ func dumpFrame(t *testing.T, dir, name string, tester *mygoui.Tester) {
 	}
 }
 
-func TestAppUIHeadlessNavigationClipboardAndModalVerifier(t *testing.T) {
+func TestAppUIRedesignedWorkspaceAndSafety(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -59,8 +62,23 @@ func TestAppUIHeadlessNavigationClipboardAndModalVerifier(t *testing.T) {
 	}
 	defer svc.Stop()
 
+	// Create a local ~/.ssh/id_legacy key with intentionally insecure 0644 permissions.
+	_, rawPriv, _ := ed25519.GenerateKey(rand.Reader)
+	pemBytes, err := keystore.MarshalPrivateKeyPEM(rawPriv, "ops@legacy")
+	if err != nil {
+		t.Fatalf("MarshalPrivateKeyPEM: %v", err)
+	}
+	rawPub, _ := ssh.NewPublicKey(rawPriv.Public())
+	localKeyPath := filepath.Join(p.SSHDir, "id_legacy")
+	if err := os.WriteFile(localKeyPath, pemBytes, 0o644); err != nil {
+		t.Fatalf("write id_legacy: %v", err)
+	}
+	_ = os.Chmod(localKeyPath, 0o644)
+	_ = os.WriteFile(localKeyPath+".pub", ssh.MarshalAuthorizedKey(rawPub), 0o644)
+
 	meta1, err := svc.GenerateKey(ctx, keystore.GenerateOptions{
 		Name:      "work-github",
+		Comment:   "dev@acme.io",
 		Backend:   config.BackendMemory,
 		Algorithm: keystore.AlgoEd25519,
 		Policy:    config.ApprovalPolicy{Mode: config.ApprovalAlways},
@@ -70,6 +88,7 @@ func TestAppUIHeadlessNavigationClipboardAndModalVerifier(t *testing.T) {
 	}
 	meta2, err := svc.GenerateKey(ctx, keystore.GenerateOptions{
 		Name:      "prod-bastion",
+		Comment:   "deploy@prod",
 		Backend:   config.BackendMemory,
 		Algorithm: keystore.AlgoECDSAP256,
 		Policy:    config.ApprovalPolicy{Mode: config.ApprovalTTL, TTLSeconds: 300},
@@ -87,6 +106,7 @@ func TestAppUIHeadlessNavigationClipboardAndModalVerifier(t *testing.T) {
 	})
 	_, _ = svc.UpsertHost(config.HostBinding{
 		HostPattern:  "*.prod.internal",
+		HostName:     "10.20.0.5",
 		User:         "deploy",
 		KeyID:        meta2.ID,
 		ForwardAgent: true,
@@ -94,54 +114,73 @@ func TestAppUIHeadlessNavigationClipboardAndModalVerifier(t *testing.T) {
 	})
 
 	appUI := NewAppUI(svc, modal)
-	appUI.SetThemeMode(2) // Dark mode
-	tester := mygoui.NewTester(appUI.View, 1120, 740)
+	appUI.SetDarkMode(true)
+	tester := mygoui.NewTester(appUI.View, 1080, 680)
 	tester.SetDark(true)
 	tester.Frame()
 
-	// 1. Keys view displays both keys and inspector details.
-	if !tester.HasText("work-github") || !tester.HasText("prod-bastion") {
-		t.Fatalf("expected Keys view to render both keys, texts=%v", tester.Texts())
+	// 1. Dark & Light Keys workspace frames.
+	if !tester.HasText("work-github") || !tester.HasText("prod-bastion") || !tester.HasText("id_legacy") {
+		t.Fatalf("expected Keys split to display vault & local keys, texts=%v", tester.Texts())
 	}
 	dumpFrame(t, shotDir, "01-keys-dark.png", tester)
 
-	// Switch to Light mode and capture.
-	appUI.SetThemeMode(1)
+	appUI.SetDarkMode(false)
 	tester.SetDark(false)
 	tester.Frame()
 	dumpFrame(t, shotDir, "02-keys-light.png", tester)
 
-	// Return to Dark mode for remaining interactions.
-	appUI.SetThemeMode(2)
+	appUI.SetDarkMode(true)
 	tester.SetDark(true)
 	tester.Frame()
 
-	// 2. Clicking Copy PubKey copies the selected key's authorized public key.
-	if err := tester.Click("Copy PubKey"); err != nil {
-		t.Fatalf("Click Copy PubKey: %v", err)
+	// 2. Copy Public Key updates clipboard.
+	if err := tester.Click("Copy Public Key"); err != nil {
+		t.Fatalf("Click Copy Public Key: %v", err)
 	}
 	if got := tester.Clipboard(); got != meta1.PublicKey && got != meta2.PublicKey {
-		t.Fatalf("clipboard = %q, expected one of the managed public keys", got)
+		t.Fatalf("clipboard = %q, expected one of managed public keys", got)
 	}
 
-	// 3. Navigate across all sidebar sections.
-	if err := tester.Click("SSH Hosts & Config"); err != nil {
-		t.Fatalf("Click SSH Hosts & Config: %v", err)
+	// 3. Select local insecure key -> verify warning -> click Fix (chmod 600).
+	if err := tester.Click("id_legacy"); err != nil {
+		t.Fatalf("Click id_legacy: %v", err)
 	}
-	if !tester.HasText("SSH Hosts & ~/.ssh/config") || !tester.HasText("github.com") {
-		t.Fatalf("expected Hosts view content, texts=%v", tester.Texts())
+	if !tester.HasText("Fix (chmod 600)") {
+		t.Fatalf("expected Fix (chmod 600) button for insecure 0644 key, texts=%v", tester.Texts())
 	}
-	dumpFrame(t, shotDir, "03-hosts-dark.png", tester)
+	dumpFrame(t, shotDir, "03-local-perm-warn-dark.png", tester)
 
-	if err := tester.Click("Health & Settings"); err != nil {
-		t.Fatalf("Click Health & Settings: %v", err)
+	if err := tester.Click("Fix (chmod 600)"); err != nil {
+		t.Fatalf("Click Fix (chmod 600): %v", err)
 	}
-	if !tester.HasText("Platform Diagnostics") {
-		t.Fatalf("expected Health & Settings view content")
+	info, err := os.Stat(localKeyPath)
+	if err != nil {
+		t.Fatalf("Stat localKeyPath: %v", err)
 	}
-	dumpFrame(t, shotDir, "04-settings-dark.png", tester)
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("expected permissions 0600 after fix, got %04o", info.Mode().Perm())
+	}
 
-	// 4. Test live identity verification modal approval flow.
+	// 4. SSH Config tab (structured table + raw mode).
+	if err := tester.Click("SSH Config"); err != nil {
+		t.Fatalf("Click SSH Config: %v", err)
+	}
+	if !tester.HasText("github.com") || !tester.HasText("*.prod.internal") {
+		t.Fatalf("expected SSH Config structured table hosts, texts=%v", tester.Texts())
+	}
+	dumpFrame(t, shotDir, "04-ssh-config-dark.png", tester)
+
+	// 5. Health tab.
+	if err := tester.Click("Health"); err != nil {
+		t.Fatalf("Click Health: %v", err)
+	}
+	if !tester.HasText("Platform diagnostics") {
+		t.Fatalf("expected Health tab diagnostics")
+	}
+	dumpFrame(t, shotDir, "05-health-dark.png", tester)
+
+	// 6. Live Verification modal approval flow.
 	verifyDone := make(chan error, 1)
 	go func() {
 		res, err := modal.Verify(ctx, auth.SignContext{
@@ -174,7 +213,7 @@ func TestAppUIHeadlessNavigationClipboardAndModalVerifier(t *testing.T) {
 	if !tester.HasText("Authorize Sign") {
 		t.Fatalf("expected verification modal with 'Authorize Sign', texts=%v", tester.Texts())
 	}
-	dumpFrame(t, shotDir, "05-verify-modal-dark.png", tester)
+	dumpFrame(t, shotDir, "06-verify-modal-dark.png", tester)
 
 	if err := tester.Click("Authorize Sign"); err != nil {
 		t.Fatalf("Click Authorize Sign: %v", err)
@@ -182,23 +221,23 @@ func TestAppUIHeadlessNavigationClipboardAndModalVerifier(t *testing.T) {
 	select {
 	case err := <-verifyDone:
 		if err != nil {
-			t.Fatalf("modal Verify returned error: %v", err)
+			t.Fatalf("modal Verify error: %v", err)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatalf("timed out waiting for modal Verify completion")
+		t.Fatalf("timed out waiting for modal Verify")
 	}
 
-	// Navigate to Signing Activity
-	if err := tester.Click("Signing Activity"); err != nil {
-		t.Fatalf("Click Signing Activity: %v", err)
+	// 7. Activity tab.
+	if err := tester.Click("Activity"); err != nil {
+		t.Fatalf("Click Activity: %v", err)
 	}
-	if !tester.HasText("Signing Activity & Audit Log") {
-		t.Fatalf("expected Signing Activity view")
+	if !tester.HasText("Lock Cache") {
+		t.Fatalf("expected Activity tab toolbar")
 	}
 
-	// 5. Tray icon generator produces valid non-empty PNG.
+	// 8. Tray icon PNG check.
 	pngBytes := TrayIconPNG()
 	if len(pngBytes) < 32 || string(pngBytes[:4]) != "\x89PNG" {
-		t.Fatalf("TrayIconPNG returned invalid PNG (%d bytes)", len(pngBytes))
+		t.Fatalf("TrayIconPNG invalid PNG")
 	}
 }
