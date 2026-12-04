@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SSHBuddy
+GenericName=SSH Key Manager
+Comment=Manage TPM and Keyring SSH private keys with OS identity verification
+Exec=sshbuddy
+Icon=dialog-password
+Terminal=false
+Categories=Utility;Security;Development;
+Keywords=ssh;tpm;keyring;keys;agent;git;
+StartupNotify=true

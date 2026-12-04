@@ -1,0 +1,16 @@
+[Unit]
+Description=SSHBuddy Hardware & Keyring SSH Agent
+Documentation=https://github.com/sshbuddy/sshbuddy
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/sshbuddy agent
+Restart=on-failure
+RestartSec=2s
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

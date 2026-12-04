@@ -1,0 +1,93 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: auto
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Resolve release tag and version
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Run tests & vet before release
+        run: |
+          go test -race ./...
+          make vet
+
+      - name: Build & package Linux and macOS release archives
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          LDFLAGS="-s -w -X github.com/sshbuddy/sshbuddy/internal/app.Version=${VERSION}"
+          mkdir -p release
+
+          # Linux archives (binary + Polkit/udev/systemd/desktop packaging)
+          for ARCH in amd64 arm64; do
+            STAGE="stage/sshbuddy_${VERSION}_linux_${ARCH}"
+            mkdir -p "${STAGE}/packaging/linux"
+            CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" \
+              go build -trimpath -ldflags "${LDFLAGS}" -o "${STAGE}/sshbuddy" ./cmd/sshbuddy
+            cp README.md "${STAGE}/"
+            cp packaging/linux/* "${STAGE}/packaging/linux/"
+            tar -C stage -czf "release/sshbuddy_${VERSION}_linux_${ARCH}.tar.gz" "sshbuddy_${VERSION}_linux_${ARCH}"
+          done
+
+          # macOS archives (SSHBuddy.app bundle + entitlements/LaunchAgent templates)
+          for ARCH in arm64 amd64; do
+            STAGE="stage/sshbuddy_${VERSION}_darwin_${ARCH}"
+            APP_DIR="${STAGE}/SSHBuddy.app/Contents"
+            mkdir -p "${APP_DIR}/MacOS" "${STAGE}/packaging/macos"
+            CGO_ENABLED=0 GOOS=darwin GOARCH="${ARCH}" \
+              go build -trimpath -ldflags "${LDFLAGS}" -o "${APP_DIR}/MacOS/sshbuddy" ./cmd/sshbuddy
+            sed "s|<string>0.1.0</string>|<string>${VERSION}</string>|g" \
+              packaging/macos/Info.plist > "${APP_DIR}/Info.plist"
+            cp README.md "${STAGE}/"
+            cp packaging/macos/* "${STAGE}/packaging/macos/"
+            tar -C stage -czf "release/sshbuddy_${VERSION}_darwin_${ARCH}.tar.gz" "sshbuddy_${VERSION}_darwin_${ARCH}"
+          done
+
+          (cd release && sha256sum *.tar.gz > checksums.txt)
+          ls -lh release/
+          cat release/checksums.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: SSHBuddy ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            release/*.tar.gz
+            release/checksums.txt

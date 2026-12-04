@@ -1,0 +1,6 @@
+dist/
+release/
+stage/
+*.sock
+.DS_Store
+coverage.out
