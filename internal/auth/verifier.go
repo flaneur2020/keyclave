@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sshbuddy/sshbuddy/internal/config"
-	"github.com/sshbuddy/sshbuddy/internal/peer"
+	"github.com/flaneur2020/keyclave/internal/config"
+	"github.com/flaneur2020/keyclave/internal/peer"
 )
 
 var (
@@ -36,9 +36,9 @@ type SignContext struct {
 // PromptTitle returns a concise dialog title.
 func (s SignContext) PromptTitle() string {
 	if s.IsForwarded {
-		return "SSHBuddy — Forwarded Agent Request"
+		return "Keyclave — Forwarded Agent Request"
 	}
-	return "SSHBuddy — Verify Identity"
+	return "Keyclave — Verify Identity"
 }
 
 // PromptMessage formats a human-readable explanation for OS popups (Polkit, Touch ID, Pinentry, Modal).

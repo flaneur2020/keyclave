@@ -3,12 +3,12 @@
  "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
-  <vendor>SSHBuddy</vendor>
-  <vendor_url>https://github.com/sshbuddy/sshbuddy</vendor_url>
+  <vendor>Keyclave</vendor>
+  <vendor_url>https://github.com/flaneur2020/keyclave</vendor_url>
 
-  <action id="io.sshbuddy.sign">
+  <action id="io.keyclave.sign">
     <description>Authorize SSH private key signing</description>
-    <message>Authentication is required to sign with your SSHBuddy private key.</message>
+    <message>Authentication is required to sign with your Keyclave private key.</message>
     <defaults>
       <allow_any>auth_self</allow_any>
       <allow_inactive>auth_self</allow_inactive>

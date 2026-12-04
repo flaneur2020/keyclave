@@ -14,15 +14,15 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/sshbuddy/sshbuddy/internal/config"
-	"github.com/sshbuddy/sshbuddy/internal/paths"
+	"github.com/flaneur2020/keyclave/internal/config"
+	"github.com/flaneur2020/keyclave/internal/paths"
 )
 
 const (
-	hostsStartMarker   = "# >>> sshbuddy managed hosts (do not edit) >>>"
-	hostsEndMarker     = "# <<< sshbuddy managed hosts <<<"
-	defaultStartMarker = "# >>> sshbuddy managed default agent (do not edit) >>>"
-	defaultEndMarker   = "# <<< sshbuddy managed default agent <<<"
+	hostsStartMarker   = "# >>> keyclave managed hosts (do not edit) >>>"
+	hostsEndMarker     = "# <<< keyclave managed hosts <<<"
+	defaultStartMarker = "# >>> keyclave managed default agent (do not edit) >>>"
+	defaultEndMarker   = "# <<< keyclave managed default agent <<<"
 )
 
 // PreviewResult contains the exact files that Sync would write.
@@ -59,7 +59,7 @@ type PlaintextKey struct {
 }
 
 // Manager safely manages ~/.ssh/config via sentinel-bounded Include directives and
-// exported public key files under ~/.ssh/sshbuddy/.
+// exported public key files under ~/.ssh/keyclave/.
 type Manager struct {
 	paths *paths.Paths
 }
@@ -97,11 +97,11 @@ func (m *Manager) Preview(keys []config.KeyMetadata, bindings []config.HostBindi
 	}, nil
 }
 
-// Sync exports managed public keys, renders ~/.ssh/sshbuddy/{hosts.conf,default.conf},
+// Sync exports managed public keys, renders ~/.ssh/keyclave/{hosts.conf,default.conf},
 // validates with `ssh -F <tmp> -G localhost`, backs up ~/.ssh/config, and applies atomically.
 func (m *Manager) Sync(keys []config.KeyMetadata, bindings []config.HostBinding, cfg config.AppConfig) error {
 	if err := m.paths.EnsureDirs(); err != nil {
-		return fmt.Errorf("ensure sshbuddy directories: %w", err)
+		return fmt.Errorf("ensure keyclave directories: %w", err)
 	}
 	if err := refuseSymlink(m.paths.SSHConfig); err != nil {
 		return err
@@ -155,7 +155,7 @@ func (m *Manager) Sync(keys []config.KeyMetadata, bindings []config.HostBinding,
 	return nil
 }
 
-// RemoveManagedBlocks cleanly strips SSHBuddy's sentinel blocks from ~/.ssh/config.
+// RemoveManagedBlocks cleanly strips Keyclave's sentinel blocks from ~/.ssh/config.
 func (m *Manager) RemoveManagedBlocks() error {
 	existing, err := m.readMainConfig()
 	if err != nil {
@@ -203,7 +203,7 @@ func (m *Manager) renderHostsConf(keys []config.KeyMetadata, bindings []config.H
 	}
 
 	var b strings.Builder
-	b.WriteString("# Managed by SSHBuddy — changes here will be overwritten.\n")
+	b.WriteString("# Managed by Keyclave — changes here will be overwritten.\n")
 
 	var pubFiles []string
 	for _, h := range bindings {
@@ -240,7 +240,7 @@ func (m *Manager) renderHostsConf(keys []config.KeyMetadata, bindings []config.H
 
 func (m *Manager) renderDefaultConf(cfg config.AppConfig) string {
 	var b strings.Builder
-	b.WriteString("# Managed by SSHBuddy — global fallback SSH agent.\n")
+	b.WriteString("# Managed by Keyclave — global fallback SSH agent.\n")
 	if cfg.SetAsDefaultAgent {
 		b.WriteString("Host *\n")
 		fmt.Fprintf(&b, "    IdentityAgent %s\n", FormatSSHPath(m.paths.AgentSocket))
@@ -414,20 +414,20 @@ func (m *Manager) Inspect(bindings []config.HostBinding) (*InspectionReport, err
 					rep.DiscoveredHosts = append(rep.DiscoveredHosts, pat)
 				}
 				if managedHosts[pat] {
-					rep.Warnings = append(rep.Warnings, fmt.Sprintf("Host %q also appears in your manual ~/.ssh/config (SSHBuddy's top Include takes precedence)", pat))
+					rep.Warnings = append(rep.Warnings, fmt.Sprintf("Host %q also appears in your manual ~/.ssh/config (Keyclave's top Include takes precedence)", pat))
 				}
 			}
 		case "identityagent":
-			if !strings.Contains(val, "sshbuddy") {
+			if !strings.Contains(val, "keyclave") {
 				rep.Warnings = append(rep.Warnings, fmt.Sprintf("Existing IdentityAgent (%s) found in ~/.ssh/config", val))
 			}
 		case "usekeychain":
 			if runtime.GOOS == "darwin" && strings.EqualFold(val, "yes") {
-				rep.Warnings = append(rep.Warnings, "macOS 'UseKeychain yes' found in ~/.ssh/config; SSHBuddy manages keys via IdentityAgent instead")
+				rep.Warnings = append(rep.Warnings, "macOS 'UseKeychain yes' found in ~/.ssh/config; Keyclave manages keys via IdentityAgent instead")
 			}
 		case "addkeystoagent":
 			if strings.EqualFold(val, "yes") {
-				rep.Warnings = append(rep.Warnings, "'AddKeysToAgent yes' found in ~/.ssh/config (SSHBuddy blocks automatic ssh-add by default)")
+				rep.Warnings = append(rep.Warnings, "'AddKeysToAgent yes' found in ~/.ssh/config (Keyclave blocks automatic ssh-add by default)")
 			}
 		}
 	}

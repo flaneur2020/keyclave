@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 )
 
-// Paths holds all filesystem locations used by SSHBuddy.
+// Paths holds all filesystem locations used by Keyclave.
 // Using a struct allows deterministic overrides in tests.
 type Paths struct {
 	HomeDir           string
@@ -41,7 +41,7 @@ func Default() (*Paths, error) {
 // NewFromBase creates an isolated Paths tree under baseDir (ideal for tests).
 func NewFromBase(baseDir string) *Paths {
 	sshDir := filepath.Join(baseDir, ".ssh")
-	managedSSH := filepath.Join(sshDir, "sshbuddy")
+	managedSSH := filepath.Join(sshDir, "keyclave")
 	runtimeDir := filepath.Join(baseDir, "run")
 	configDir := filepath.Join(baseDir, "config")
 	dataDir := filepath.Join(baseDir, "data")

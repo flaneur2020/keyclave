@@ -13,11 +13,11 @@ import (
 	"golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
 
-	"github.com/sshbuddy/sshbuddy/internal/audit"
-	"github.com/sshbuddy/sshbuddy/internal/auth"
-	"github.com/sshbuddy/sshbuddy/internal/config"
-	"github.com/sshbuddy/sshbuddy/internal/keystore"
-	"github.com/sshbuddy/sshbuddy/internal/policy"
+	"github.com/flaneur2020/keyclave/internal/audit"
+	"github.com/flaneur2020/keyclave/internal/auth"
+	"github.com/flaneur2020/keyclave/internal/config"
+	"github.com/flaneur2020/keyclave/internal/keystore"
+	"github.com/flaneur2020/keyclave/internal/policy"
 )
 
 func buildUserAuthPayload(user, service string, pub ssh.PublicKey) []byte {

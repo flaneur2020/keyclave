@@ -7,12 +7,12 @@ import (
 )
 
 func defaultForHome(home string) *Paths {
-	appSupport := filepath.Join(home, "Library", "Application Support", "sshbuddy")
-	logsDir := filepath.Join(home, "Library", "Logs", "sshbuddy")
+	appSupport := filepath.Join(home, "Library", "Application Support", "keyclave")
+	logsDir := filepath.Join(home, "Library", "Logs", "keyclave")
 	// Keep Unix socket path short to stay well under macOS 104-byte sun_path limit.
-	runtimeDir := filepath.Join(home, ".sshbuddy")
+	runtimeDir := filepath.Join(home, ".keyclave")
 	sshDir := filepath.Join(home, ".ssh")
-	managedSSH := filepath.Join(sshDir, "sshbuddy")
+	managedSSH := filepath.Join(sshDir, "keyclave")
 
 	return &Paths{
 		HomeDir:           home,

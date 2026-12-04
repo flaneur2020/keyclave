@@ -17,8 +17,8 @@ import (
 	"github.com/google/go-tpm/tpm2/transport/linuxtpm"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/sshbuddy/sshbuddy/internal/config"
-	"github.com/sshbuddy/sshbuddy/internal/memsec"
+	"github.com/flaneur2020/keyclave/internal/config"
+	"github.com/flaneur2020/keyclave/internal/memsec"
 )
 
 const defaultTPMDevice = "/dev/tpmrm0"

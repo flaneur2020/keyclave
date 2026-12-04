@@ -1,4 +1,4 @@
-module github.com/sshbuddy/sshbuddy
+module github.com/flaneur2020/keyclave
 
 go 1.27.3
 

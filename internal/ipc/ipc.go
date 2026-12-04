@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sshbuddy/sshbuddy/internal/peer"
+	"github.com/flaneur2020/keyclave/internal/peer"
 )
 
 // Request is a single line-delimited JSON-RPC command over control.sock.
@@ -180,7 +180,7 @@ func writeResp(c net.Conn, r Response) {
 	_, _ = c.Write(b)
 }
 
-// Call sends a single JSON-RPC command to a running SSHBuddy instance via control.sock.
+// Call sends a single JSON-RPC command to a running Keyclave instance via control.sock.
 func Call(socketPath, method string, params any, out any) error {
 	conn, err := net.DialTimeout("unix", socketPath, 2*time.Second)
 	if err != nil {
@@ -212,7 +212,7 @@ func Call(socketPath, method string, params any, out any) error {
 		if err := scanner.Err(); err != nil {
 			return err
 		}
-		return errors.New("empty response from sshbuddy control socket")
+		return errors.New("empty response from keyclave control socket")
 	}
 	var resp Response
 	if err := json.Unmarshal(scanner.Bytes(), &resp); err != nil {

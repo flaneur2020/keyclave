@@ -14,7 +14,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 
-	"github.com/sshbuddy/sshbuddy/internal/config"
+	"github.com/flaneur2020/keyclave/internal/config"
 )
 
 func TestRegistryGenerateSignReloadAndDelete(t *testing.T) {
@@ -40,7 +40,7 @@ func TestRegistryGenerateSignReloadAndDelete(t *testing.T) {
 		{"rsa-512", AlgoRSA2048, uint32(agent.SignatureFlagRsaSha512), ssh.KeyAlgoRSASHA512},
 	}
 
-	payload := []byte("sshbuddy-test-signing-payload")
+	payload := []byte("keyclave-test-signing-payload")
 	for _, tc := range algos {
 		meta, err := reg.Generate(ctx, GenerateOptions{
 			Name:      tc.name,

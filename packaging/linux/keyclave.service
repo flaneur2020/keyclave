@@ -1,12 +1,12 @@
 [Unit]
-Description=SSHBuddy Hardware & Keyring SSH Agent
-Documentation=https://github.com/sshbuddy/sshbuddy
+Description=Keyclave Hardware & Keyring SSH Agent
+Documentation=https://github.com/flaneur2020/keyclave
 PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/sshbuddy agent
+ExecStart=/usr/local/bin/keyclave agent
 Restart=on-failure
 RestartSec=2s
 NoNewPrivileges=yes

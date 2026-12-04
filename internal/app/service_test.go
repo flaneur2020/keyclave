@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sshbuddy/sshbuddy/internal/auth"
-	"github.com/sshbuddy/sshbuddy/internal/config"
-	"github.com/sshbuddy/sshbuddy/internal/ipc"
-	"github.com/sshbuddy/sshbuddy/internal/keystore"
-	"github.com/sshbuddy/sshbuddy/internal/paths"
+	"github.com/flaneur2020/keyclave/internal/auth"
+	"github.com/flaneur2020/keyclave/internal/config"
+	"github.com/flaneur2020/keyclave/internal/ipc"
+	"github.com/flaneur2020/keyclave/internal/keystore"
+	"github.com/flaneur2020/keyclave/internal/paths"
 )
 
 func TestServiceLifecycleIPCImportAndDoctor(t *testing.T) {

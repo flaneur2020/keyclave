@@ -12,14 +12,14 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/sshbuddy/sshbuddy/internal/app"
-	"github.com/sshbuddy/sshbuddy/internal/audit"
-	"github.com/sshbuddy/sshbuddy/internal/config"
-	"github.com/sshbuddy/sshbuddy/internal/keystore"
-	"github.com/sshbuddy/sshbuddy/internal/sshconfig"
+	"github.com/flaneur2020/keyclave/internal/app"
+	"github.com/flaneur2020/keyclave/internal/audit"
+	"github.com/flaneur2020/keyclave/internal/config"
+	"github.com/flaneur2020/keyclave/internal/keystore"
+	"github.com/flaneur2020/keyclave/internal/sshconfig"
 )
 
-// AppUI holds presentation state for SSHBuddy's dense, utilitarian desktop workspace.
+// AppUI holds presentation state for Keyclave's dense, utilitarian desktop workspace.
 type AppUI struct {
 	svc   *app.Service
 	modal *ModalVerifier
@@ -206,7 +206,7 @@ func (u *AppUI) setError(msg string) {
 	}
 }
 
-// View renders one frame of the SSHBuddy developer desktop utility.
+// View renders one frame of the Keyclave developer desktop utility.
 func (u *AppUI) View(c *ui.Context) {
 	u.statusMu.Lock()
 	pendingToast := u.statusToast
@@ -311,7 +311,7 @@ func (u *AppUI) renderTopStatusBar(c *ui.Context, p palette) {
 			// Compact brand mark + workspace tabs
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, iconShield).FontSize(14).TextColor(p.Text)
-				ui.Text(c, "SSHBuddy").FontSize(12.5).FontWeight(600).TextColor(p.Text)
+				ui.Text(c, "Keyclave").FontSize(12.5).FontWeight(600).TextColor(p.Text)
 			})
 
 			vHairline(c, p, 16)
@@ -360,7 +360,7 @@ func (u *AppUI) renderTopStatusBar(c *ui.Context, p palette) {
 							u.setError("Failed to start ssh-agent: " + err.Error())
 						} else {
 							u.setError("")
-							c.Toast("SSHBuddy agent started")
+							c.Toast("Keyclave agent started")
 						}
 					}
 					btn.Children(func() {
@@ -825,7 +825,7 @@ func (u *AppUI) renderManagedInspector(c *ui.Context, p palette, k config.KeyMet
 				ui.Text(c, "Agent state").FontSize(12).TextColor(p.TextMuted).Width(116)
 				if loaded {
 					dot(c, p.Success, 7)
-					ui.Text(c, "Loaded in SSHBuddy agent").FontSize(12.5).TextColor(p.Text).Grow(1)
+					ui.Text(c, "Loaded in Keyclave agent").FontSize(12.5).TextColor(p.Text).Grow(1)
 				} else {
 					hollowDot(c, p.TextSubtle, 7)
 					ui.Text(c, "Unloaded (hidden from ssh-agent)").FontSize(12.5).TextColor(p.TextMuted).Grow(1)
@@ -906,7 +906,7 @@ func (u *AppUI) renderLocalInspector(c *ui.Context, p palette, lk sshconfig.Plai
 						ui.Text(c, "unencrypted on disk").Font(monoFontFamily).FontSize(10.5).TextColor(p.Warning)
 					}
 				})
-				ui.Text(c, "Local ~/.ssh key file (not yet managed by SSHBuddy vault)").FontSize(12).TextColor(p.TextMuted)
+				ui.Text(c, "Local ~/.ssh key file (not yet managed by Keyclave vault)").FontSize(12).TextColor(p.TextMuted)
 			})
 
 			if lk.PublicKey != "" {
@@ -1576,7 +1576,7 @@ func (u *AppUI) renderGenerateModal(c *ui.Context, p palette) {
 					}).Grow(1)
 				})
 			}
-			u.prefSwitchRow(c, p, "Auto-load in ssh-agent", "Expose this key in SSHBuddy's ssh-agent immediately", &u.genAutoLoad)
+			u.prefSwitchRow(c, p, "Auto-load in ssh-agent", "Expose this key in Keyclave's ssh-agent immediately", &u.genAutoLoad)
 
 			if u.genError != "" {
 				ui.Text(c, u.genError).FontSize(12).TextColor(p.Danger)
@@ -1908,7 +1908,7 @@ func (u *AppUI) renderHostsConfModal(c *ui.Context, p palette) {
 	}
 	ui.Modal(c, &u.showHostsConf, func() {
 		ui.Column(c).Width(580).Height(420).Padding(18).Gap(10).Radius(6).Background(p.Canvas).Border(1, p.BorderStrong).Children(func() {
-			ui.Text(c, "Managed ~/.ssh/sshbuddy/hosts.conf").Font(monoFontFamily).FontSize(13).FontWeight(600).TextColor(p.Text)
+			ui.Text(c, "Managed ~/.ssh/keyclave/hosts.conf").Font(monoFontFamily).FontSize(13).FontWeight(600).TextColor(p.Text)
 			ui.TextArea(c, &u.hostsConfText).ReadOnly(true).Font(monoFontFamily).FontSize(11.5).Grow(1).FillWidth()
 			ui.Row(c).FillWidth().Children(func() {
 				ui.Box(c).Grow(1)

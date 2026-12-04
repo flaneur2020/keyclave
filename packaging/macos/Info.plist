@@ -5,15 +5,15 @@
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleDisplayName</key>
-  <string>SSHBuddy</string>
+  <string>Keyclave</string>
   <key>CFBundleExecutable</key>
-  <string>sshbuddy</string>
+  <string>keyclave</string>
   <key>CFBundleIdentifier</key>
-  <string>io.sshbuddy.app</string>
+  <string>io.keyclave.app</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>SSHBuddy</string>
+  <string>Keyclave</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -27,6 +27,6 @@
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSFaceIDUsageDescription</key>
-  <string>SSHBuddy uses Touch ID / biometrics to authorize SSH and Git private key signatures.</string>
+  <string>Keyclave uses Touch ID / biometrics to authorize SSH and Git private key signatures.</string>
 </dict>
 </plist>

@@ -1,13 +1,13 @@
-# SSHBuddy — System Design Document
+# Keyclave — System Design Document
 
 ## 1. Overview & Goals
 
-**SSHBuddy** is a lightweight, cross-platform desktop application and local SSH agent written in Go and powered by [`github.com/egoist/mygo`](https://github.com/egoist/mygo). It protects SSH private keys inside hardware security modules (**TPM 2.0** on Linux, **Secure Enclave** on macOS) or OS keyrings (**Secret Service / KWallet** on Linux, **Keychain** on macOS), enforces native OS user-presence verification popups whenever a key is used to sign, and automatically manages `~/.ssh/config` so standard SSH and Git tooling works seamlessly.
+**Keyclave** is a lightweight, cross-platform desktop application and local SSH agent written in Go and powered by [`github.com/egoist/mygo`](https://github.com/egoist/mygo). It protects SSH private keys inside hardware security modules (**TPM 2.0** on Linux, **Secure Enclave** on macOS) or OS keyrings (**Secret Service / KWallet** on Linux, **Keychain** on macOS), enforces native OS user-presence verification popups whenever a key is used to sign, and automatically manages `~/.ssh/config` so standard SSH and Git tooling works seamlessly.
 
 ### Core Goals
 1. **Hardware-First Key Protection**: Generate and use non-exportable SSH keys backed by TPM 2.0 (Linux) and Secure Enclave (macOS), with OS Keyring storage as a universal fallback (and for algorithms unsupported by hardware, such as Ed25519).
 2. **Native Identity Verification on Sign**: Trigger OS-native authentication dialogs (Polkit/PAM/fingerprint on Linux; Touch ID/Apple Watch/password on macOS) displaying clear signing context (key, caller process, target username/purpose, agent forwarding status).
-3. **Zero-Friction `~/.ssh/config` Automation**: Non-destructively manage `~/.ssh/config` via `Include` directives so `ssh`, `scp`, `sftp`, `git`, and IDEs automatically route to SSHBuddy with exact key selection (`IdentitiesOnly yes`).
+3. **Zero-Friction `~/.ssh/config` Automation**: Non-destructively manage `~/.ssh/config` via `Include` directives so `ssh`, `scp`, `sftp`, `git`, and IDEs automatically route to Keyclave with exact key selection (`IdentitiesOnly yes`).
 4. **Lightweight Pure-Go Desktop GUI**: Built with Go and `egoist/mygo` (`CGO_ENABLED=0`), providing a fast tray/menu-bar app with key management, host binding, diagnostics, and signing audit logs.
 5. **First-Class Linux & macOS Parity**: Clean platform abstractions via Go build tags (`linux`, `darwin`) respecting each OS's security model, directory conventions, and packaging requirements.
 
@@ -20,7 +20,7 @@
 
 ## 2. High-Level Architecture
 
-SSHBuddy ships as a **single Go binary** that combines the desktop GUI (`mygo`), system tray/menu-bar resident controller, and an OpenSSH-compatible SSH Agent.
+Keyclave ships as a **single Go binary** that combines the desktop GUI (`mygo`), system tray/menu-bar resident controller, and an OpenSSH-compatible SSH Agent.
 
 ```mermaid
 flowchart TD
@@ -31,11 +31,11 @@ flowchart TD
 
     subgraph Config["~/.ssh/config Management"]
         USERCFG["~/.ssh/config (Include block)"]
-        MANCFG["~/.ssh/sshbuddy/hosts.conf & default.conf"]
-        PUBS["~/.ssh/sshbuddy/keys/*.pub"]
+        MANCFG["~/.ssh/keyclave/hosts.conf & default.conf"]
+        PUBS["~/.ssh/keyclave/keys/*.pub"]
     end
 
-    subgraph App["SSHBuddy Process (Go + egoist/mygo)"]
+    subgraph App["Keyclave Process (Go + egoist/mygo)"]
         GUI["mygo Native GUI & System Tray"]
         CTRL["Control RPC Server (control.sock)"]
         AGENT["OpenSSH Agent Server (agent.sock)"]
@@ -87,10 +87,10 @@ flowchart TD
 ### Process Model (Linux vs. macOS)
 | Aspect | Linux | macOS |
 | :--- | :--- | :--- |
-| **Default Mode** | Desktop tray app (`sshbuddy`) hosting the SSH Agent in-process; optional headless daemon (`sshbuddy agent`) for `systemd --user` or minimal WMs. | Signed `SSHBuddy.app` menu-bar accessory (`mygo.ActivationPolicyAccessory`) hosting the SSH Agent in-process. |
+| **Default Mode** | Desktop tray app (`keyclave`) hosting the SSH Agent in-process; optional headless daemon (`keyclave agent`) for `systemd --user` or minimal WMs. | Signed `Keyclave.app` menu-bar accessory (`mygo.ActivationPolicyAccessory`) hosting the SSH Agent in-process. |
 | **Why In-Process on macOS?** | N/A | Secure Enclave & Data Protection Keychain require a signed `.app` bundle with `keychain-access-groups` entitlement, and `LAContext` prompts inherit the `.app`'s icon and display name. |
 | **Single-Instance & IPC** | Second invocation connects to `control.sock` (verified via `SO_PEERCRED` UID check) to focus the window or query the running headless agent. | Second invocation activates the existing `.app` window via macOS single-instance handling / `control.sock` (`LOCAL_PEERCRED`). |
-| **Autostart at Login** | `systemd --user` unit (`sshbuddy.service`) or `~/.config/autostart/sshbuddy.desktop`. | Login Item via `SMAppService` or `~/Library/LaunchAgents/io.sshbuddy.agent.plist`. |
+| **Autostart at Login** | `systemd --user` unit (`keyclave.service`) or `~/.config/autostart/keyclave.desktop`. | Login Item via `SMAppService` or `~/Library/LaunchAgents/io.keyclave.agent.plist`. |
 
 ---
 
@@ -139,7 +139,7 @@ type KeyBackend interface {
 - **Libraries**: Pure Go via `github.com/google/go-tpm` (`tpm2` transport over `/dev/tpmrm0`) and `github.com/foxboron/go-tpm-keyfiles` (standard ASN.1 `TSS2 PRIVATE KEY` PEM format, interoperable with `ssh-tpm-agent` and OpenSSL TPM2 provider).
 - **How It Works**:
   - Keys are generated inside the TPM under the **Storage Root Key (SRK)** hierarchy.
-  - The private scalar **never leaves the TPM silicon**. Only the TPM-encrypted key blob (`<id>.tpm`) is stored on disk in `~/.local/share/sshbuddy/keys/`.
+  - The private scalar **never leaves the TPM silicon**. Only the TPM-encrypted key blob (`<id>.tpm`) is stored on disk in `~/.local/share/keyclave/keys/`.
   - Signing invokes `TPM2_Load` + `TPM2_Sign` inside the TPM chip.
 - **Supported Algorithms**:
   - **ECDSA P-256 (`ecdsa-sha2-nistp256`)** — default; fast (~20–50 ms), universally supported by TPM 2.0 chips.
@@ -182,7 +182,7 @@ type KeyBackend interface {
 
 ## 4. User Identity Verification on Signing (`internal/auth`)
 
-Whenever an SSH or Git client asks the agent to sign a challenge, SSHBuddy extracts rich caller context and enforces the key's approval policy using OS-native popups.
+Whenever an SSH or Git client asks the agent to sign a challenge, Keyclave extracts rich caller context and enforces the key's approval policy using OS-native popups.
 
 ### 4.1 Signing & Verification Flow
 
@@ -190,7 +190,7 @@ Whenever an SSH or Git client asks the agent to sign a challenge, SSHBuddy extra
 sequenceDiagram
     autonumber
     participant Client as ssh / git
-    participant Agent as SSHBuddy Agent
+    participant Agent as Keyclave Agent
     participant Inspector as Caller & Payload Inspector
     participant Policy as Policy Engine
     participant Auth as OS Auth (Polkit / Touch ID)
@@ -229,29 +229,29 @@ To prevent blind "click-yes" fatigue, every prompt shows *what* is being authori
 2. **SSH Payload Inspection**:
    - **SSH Auth (`SSH_MSG_USERAUTH_REQUEST`)**: Parses session ID, username (`root`, `deploy`, `git`), and service (`ssh-connection`).
    - **Git / SSHSIG (`SSHSIG` preamble)**: Detects OpenSSH signature format and extracts namespace (e.g., `git`) -> displays *"Git Commit/Tag Signing"*.
-   - **Agent Forwarding Detection**: Implements OpenSSH's `session-bind@openssh.com` agent extension (`SSH_AGENTC_EXTENSION`). If the connection is bound to a forwarded remote session (`is_forwarding == true`), SSHBuddy flags the request with a prominent warning (**"Remote Forwarded Request"**) and bypasses any TTL approval cache.
+   - **Agent Forwarding Detection**: Implements OpenSSH's `session-bind@openssh.com` agent extension (`SSH_AGENTC_EXTENSION`). If the connection is bound to a forwarded remote session (`is_forwarding == true`), Keyclave flags the request with a prominent warning (**"Remote Forwarded Request"**) and bypasses any TTL approval cache.
 
 ### 4.3 OS-Native Verification Mechanisms
 
 #### Linux (Prioritized Fallback Chain)
-Linux desktop environments vary widely, so SSHBuddy uses a layered verifier chain:
+Linux desktop environments vary widely, so Keyclave uses a layered verifier chain:
 
 1. **Primary — Polkit (`org.freedesktop.PolicyKit1`) over D-Bus**:
-   - Package installs `/usr/share/polkit-1/actions/io.sshbuddy.policy` defining action `io.sshbuddy.sign` with `<allow_active>auth_self</allow_active>`.
-   - SSHBuddy invokes `Authority.CheckAuthorization` with `AllowUserInteraction = 0x1` and formatted `polkit.message` details (key name, caller binary, username/purpose).
+   - Package installs `/usr/share/polkit-1/actions/io.keyclave.policy` defining action `io.keyclave.sign` with `<allow_active>auth_self</allow_active>`.
+   - Keyclave invokes `Authority.CheckAuthorization` with `AllowUserInteraction = 0x1` and formatted `polkit.message` details (key name, caller binary, username/purpose).
    - **Benefits**:
      - Renders the user's native desktop auth popup (`polkit-gnome`, `polkit-kde-agent`, `hyprpolkitagent`, Cinnamon, COSMIC, etc.).
      - Automatically inherits the user's PAM stack (`/etc/pam.d/polkit-1`), supporting **password**, **fingerprint (`pam_fprintd`)**, and **FIDO2 (`pam_u2f`)** with compositor-level security grab.
 2. **Fallback 1 — Direct `fprintd` D-Bus + Focused `mygo` Confirmation Modal**:
-   - Used when running as an unpackaged portable binary without `/usr/share/polkit-1/actions/io.sshbuddy.policy` installed (or when no Polkit agent is active).
-   - If `net.reactivated.Fprint` reports an enrolled fingerprint reader, SSHBuddy opens a compact always-on-top `mygo` verification modal showing the signing context and simultaneously starts a `fprintd` verification session (`Claim` -> `VerifyStart`).
+   - Used when running as an unpackaged portable binary without `/usr/share/polkit-1/actions/io.keyclave.policy` installed (or when no Polkit agent is active).
+   - If `net.reactivated.Fprint` reports an enrolled fingerprint reader, Keyclave opens a compact always-on-top `mygo` verification modal showing the signing context and simultaneously starts a `fprintd` verification session (`Claim` -> `VerifyStart`).
    - For TPM keys with a hardware PIN, the modal (or system `pinentry` via Assuan protocol) collects the PIN and passes it directly to TPM `userAuth`.
 3. **Fallback 2 — `pinentry` / `SSH_ASKPASS`**:
-   - Supports standard `pinentry-gnome3` / `pinentry-qt` / `pinentry-tty` when running in headless or terminal-only environments (`sshbuddy agent`).
+   - Supports standard `pinentry-gnome3` / `pinentry-qt` / `pinentry-tty` when running in headless or terminal-only environments (`keyclave agent`).
 
 #### macOS
 1. **Primary — `LocalAuthentication.framework` (`LAContext`)**:
-   - For Secure Enclave and Data Protection Keychain keys, SSHBuddy creates an `LAContext`, sets `localizedReason` to the rich signing context (e.g., `"Sign SSH login as 'git' using 'github-work' (requested by ssh)"`), and attaches it via `kSecUseAuthenticationContext` to `SecKeyCreateSignature` / `SecItemCopyMatching`.
+   - For Secure Enclave and Data Protection Keychain keys, Keyclave creates an `LAContext`, sets `localizedReason` to the rich signing context (e.g., `"Sign SSH login as 'git' using 'github-work' (requested by ssh)"`), and attaches it via `kSecUseAuthenticationContext` to `SecKeyCreateSignature` / `SecItemCopyMatching`.
    - macOS presents the native **Touch ID / Apple Watch / macOS Password** system dialog, and the Secure Enclave refuses to sign unless `LAContext` evaluation succeeds inside the OS trust boundary.
    - For TTL-cached policies (when permitted by the user), `LAContext.touchIDAuthenticationAllowableReuseDuration` (up to macOS's 5-minute hardware cap) or Keychain policy controls hardware reuse cleanly without undermining OS enforcement.
 
@@ -279,23 +279,23 @@ Linux desktop environments vary widely, so SSHBuddy uses a layered verifier chai
   - `List()`: Returns public keys from metadata cache **without** triggering auth popups (fast `ssh-add -l`).
   - `SignWithFlags(key, data, flags)`: Supports `rsa-sha2-256` and `rsa-sha2-512` (required by modern OpenSSH >= 8.8 where SHA-1 `ssh-rsa` is disabled).
   - `Extension(extensionType, contents)`: Handles `session-bind@openssh.com` to track forwarded sessions and host-bound constraints.
-  - `Add` / `Remove` / `RemoveAll`: Rejected with `ErrUnsupported` by default to ensure all keys remain managed and audited through SSHBuddy (optional opt-in setting for ephemeral `ssh-add` compatibility).
+  - `Add` / `Remove` / `RemoveAll`: Rejected with `ErrUnsupported` by default to ensure all keys remain managed and audited through Keyclave (optional opt-in setting for ephemeral `ssh-add` compatibility).
 
 ### 5.2 Unix Socket Paths & the 104-Byte Limit
 Unix domain socket paths (`sockaddr_un.sun_path`) are limited to **104 bytes on macOS** and **108 bytes on Linux**. Deep container paths can easily exceed this limit when usernames are long.
-- **Linux**: `$XDG_RUNTIME_DIR/sshbuddy/agent.sock` (typically `/run/user/1000/sshbuddy/agent.sock`, ~32 bytes; directory mode `0700`, socket `0600`). Fallback: `/tmp/sshbuddy-$UID/agent.sock`.
-- **macOS**: `~/.sshbuddy/agent.sock` (typically ~30 bytes; directory mode `0700`, socket `0600`).
+- **Linux**: `$XDG_RUNTIME_DIR/keyclave/agent.sock` (typically `/run/user/1000/keyclave/agent.sock`, ~32 bytes; directory mode `0700`, socket `0600`). Fallback: `/tmp/keyclave-$UID/agent.sock`.
+- **macOS**: `~/.keyclave/agent.sock` (typically ~30 bytes; directory mode `0700`, socket `0600`).
 
 ### 5.3 Git Commit & Tag Signing
 OpenSSH `ssh-keygen -Y sign` (invoked by Git when `gpg.format = ssh`) uses `SSH_AUTH_SOCK` rather than `~/.ssh/config`.
-- SSHBuddy provides a one-click **"Configure Git SSH Signing"** helper in Key Details that outputs (or, with user consent, applies):
+- Keyclave provides a one-click **"Configure Git SSH Signing"** helper in Key Details that outputs (or, with user consent, applies):
   ```bash
   git config --global gpg.format ssh
   git config --global user.signingkey "key::ecdsa-sha2-nistp256 AAAA..."
   ```
-- Additionally, SSHBuddy offers optional shell/session integration to export `SSH_AUTH_SOCK` for non-`ssh` tools (`ssh-add`, `git`, `ssh-keygen`):
-  - Linux: `~/.config/environment.d/90-sshbuddy.conf` (`SSH_AUTH_SOCK=${XDG_RUNTIME_DIR}/sshbuddy/agent.sock`).
-  - macOS: `launchctl setenv SSH_AUTH_SOCK ~/.sshbuddy/agent.sock` via Login Item (opt-in so it does not clobber users who rely on another default agent).
+- Additionally, Keyclave offers optional shell/session integration to export `SSH_AUTH_SOCK` for non-`ssh` tools (`ssh-add`, `git`, `ssh-keygen`):
+  - Linux: `~/.config/environment.d/90-keyclave.conf` (`SSH_AUTH_SOCK=${XDG_RUNTIME_DIR}/keyclave/agent.sock`).
+  - macOS: `launchctl setenv SSH_AUTH_SOCK ~/.keyclave/agent.sock` via Login Item (opt-in so it does not clobber users who rely on another default agent).
 
 ---
 
@@ -304,13 +304,13 @@ OpenSSH `ssh-keygen -Y sign` (invoked by Git when `gpg.format = ssh`) uses `SSH_
 OpenSSH natively prioritizes `IdentityAgent` configured in `~/.ssh/config` over the `SSH_AUTH_SOCK` environment variable. Managing `~/.ssh/config` automatically makes `ssh`, `scp`, `git`, and VS Code Remote-SSH work immediately without shell profile hacks.
 
 ### 6.1 Non-Destructive `Include` Architecture
-SSHBuddy **never** rewrites the user's hand-crafted host blocks. Instead, it maintains isolated generated files and injects minimal sentinel-bounded `Include` directives into `~/.ssh/config` (supported since OpenSSH 7.3, standard on all modern Linux and macOS releases).
+Keyclave **never** rewrites the user's hand-crafted host blocks. Instead, it maintains isolated generated files and injects minimal sentinel-bounded `Include` directives into `~/.ssh/config` (supported since OpenSSH 7.3, standard on all modern Linux and macOS releases).
 
 #### Directory Layout under `~/.ssh/`
 ```text
 ~/.ssh/
 ├── config                          # User's config (only sentinel Include blocks touched)
-└── sshbuddy/                       # mode 0700, fully owned by SSHBuddy
+└── keyclave/                       # mode 0700, fully owned by Keyclave
     ├── hosts.conf                  # mode 0600, per-host key bindings
     ├── default.conf                # mode 0600, global fallback IdentityAgent
     └── keys/                       # mode 0700
@@ -318,55 +318,55 @@ SSHBuddy **never** rewrites the user's hand-crafted host blocks. Instead, it mai
         └── prod-bastion.pub        # mode 0644
 ```
 
-#### Generated `~/.ssh/sshbuddy/hosts.conf`
+#### Generated `~/.ssh/keyclave/hosts.conf`
 ```sshconfig
-# Managed by SSHBuddy — changes here will be overwritten.
+# Managed by Keyclave — changes here will be overwritten.
 Host github.com
-    IdentityAgent ~/.sshbuddy/agent.sock
-    IdentityFile ~/.ssh/sshbuddy/keys/github-work.pub
+    IdentityAgent ~/.keyclave/agent.sock
+    IdentityFile ~/.ssh/keyclave/keys/github-work.pub
     IdentitiesOnly yes
 
 Host prod-bastion *.prod.internal
     HostName 10.20.0.5
     User deploy
-    IdentityAgent ~/.sshbuddy/agent.sock
-    IdentityFile ~/.ssh/sshbuddy/keys/prod-bastion.pub
+    IdentityAgent ~/.keyclave/agent.sock
+    IdentityFile ~/.ssh/keyclave/keys/prod-bastion.pub
     IdentitiesOnly yes
 ```
 *Why export `.pub` files + `IdentitiesOnly yes`?*
 OpenSSH matches the public key in `IdentityFile` against the keys offered by `IdentityAgent`. This guarantees SSH offers **only** the assigned key for that host—preventing *"Too many authentication failures"* and avoiding unnecessary identity verification prompts for wrong keys.
 
-#### Generated `~/.ssh/sshbuddy/default.conf`
+#### Generated `~/.ssh/keyclave/default.conf`
 ```sshconfig
-# Managed by SSHBuddy — global fallback agent.
+# Managed by Keyclave — global fallback agent.
 Host *
-    IdentityAgent /run/user/1000/sshbuddy/agent.sock
+    IdentityAgent /run/user/1000/keyclave/agent.sock
 ```
 
 #### Safe Injection into `~/.ssh/config`
-Because OpenSSH uses **first-match-wins** evaluation AND any `Include` placed after an open `Host <pattern>` block becomes scoped to that block, SSHBuddy places two minimal sentinel blocks:
+Because OpenSSH uses **first-match-wins** evaluation AND any `Include` placed after an open `Host <pattern>` block becomes scoped to that block, Keyclave places two minimal sentinel blocks:
 
 ```sshconfig
-# >>> sshbuddy managed hosts (do not edit) >>>
-Include ~/.ssh/sshbuddy/hosts.conf
-# <<< sshbuddy managed hosts <<<
+# >>> keyclave managed hosts (do not edit) >>>
+Include ~/.ssh/keyclave/hosts.conf
+# <<< keyclave managed hosts <<<
 
 # ... user's existing ~/.ssh/config untouched ...
 
-# >>> sshbuddy managed default agent (do not edit) >>>
+# >>> keyclave managed default agent (do not edit) >>>
 Host *
-    Include ~/.ssh/sshbuddy/default.conf
-# <<< sshbuddy managed default agent <<<
+    Include ~/.ssh/keyclave/default.conf
+# <<< keyclave managed default agent <<<
 ```
-- Placing `hosts.conf` at the top ensures explicit SSHBuddy host mappings take precedence over any catch-all `Host *` in the user's config.
+- Placing `hosts.conf` at the top ensures explicit Keyclave host mappings take precedence over any catch-all `Host *` in the user's config.
 - Prepending `Host *` before the bottom `Include` unconditionally resets any trailing `Host`/`Match` block in the user's config, while keeping the global `IdentityAgent` as a fallback so custom user-defined `Host` blocks with their own `IdentityAgent` (e.g., a YubiKey or work VPN agent) are respected!
-- On **macOS**, SSHBuddy also detects legacy `UseKeychain yes` / `AddKeysToAgent yes` directives in `~/.ssh/config` and alerts the user if they conflict with an SSHBuddy-managed host.
+- On **macOS**, Keyclave also detects legacy `UseKeychain yes` / `AddKeysToAgent yes` directives in `~/.ssh/config` and alerts the user if they conflict with an Keyclave-managed host.
 
 ### 6.2 Safety, Validation & Recovery
 1. **Timestamped Backup**: Before modifying `~/.ssh/config` for the first time (and before any sentinel structure change), copy it to `<state-dir>/backups/ssh_config.<RFC3339>`.
 2. **Pre-Commit Syntax Validation**: Write proposed config to a temp file and run `ssh -F <tmp> -G localhost` (plus test-parse each managed `Host` pattern) to verify OpenSSH accepts the syntax with exit code 0.
 3. **Atomic Write & Strict Permissions**: Refuse symlinks (`O_NOFOLLOW`) on sensitive targets, `fsync` temp file, set `0600`, and atomically `rename`.
-4. **Clean Uninstall / Toggle Off**: Removing SSHBuddy's blocks cleanly strips only the sentinel sections and leaves the user's original `~/.ssh/config` intact.
+4. **Clean Uninstall / Toggle Off**: Removing Keyclave's blocks cleanly strips only the sentinel sections and leaves the user's original `~/.ssh/config` intact.
 5. **Read-Only Conflict Diagnostics**: Parses `~/.ssh/config` read-only to surface actionable warnings in the GUI (e.g., duplicate `Host` entries, conflicting `IdentityAgent`, plaintext private keys in `~/.ssh/` eligible for import/migration).
 
 ---
@@ -391,7 +391,7 @@ Host *
     - **Lock Now** (immediately clears all cached approvals)
     - **Copy Public Key ▶** (submenu listing keys)
     - **Recent Activity** (last 3 sign events with status badge)
-    - **Open SSHBuddy...**
+    - **Open Keyclave...**
     - **Quit**
 - **Native Notifications (`mygo.NewNotification`)**:
   - Triggered on `notify-only` / cached signings (configurable), denied signing requests, and blocked forwarded-agent attempts. Clicking a notification opens the Activity Log focused on that event.
@@ -401,10 +401,10 @@ Host *
    - Card/table list of keys showing name, backend badge (`TPM 2.0`, `Secure Enclave`, `GNOME Keyring`, `KWallet`, `Keychain`), algorithm, SHA256 fingerprint, approval policy pill, and last used time.
    - Actions: **+ New Key** (wizard recommending hardware backend), **Import Key** (imports `~/.ssh/id_*` into keyring/TPM-sealed with optional secure-delete of old plaintext key), **Copy Public Key**, **Test Sign** (verifies popup + hardware end-to-end), **Edit Policy**, **Delete**.
 2. **SSH Hosts & Config**:
-   - Lists SSHBuddy-managed host bindings and read-only discovered hosts from `~/.ssh/config`.
+   - Lists Keyclave-managed host bindings and read-only discovered hosts from `~/.ssh/config`.
    - Form to bind a Host pattern (e.g., `github.com`, `*.prod.internal`) to a specific key, optional `HostName`/`User`/`Port`, and `IdentitiesOnly yes`.
-   - Toggle for **"Use SSHBuddy as Default Global SSH Agent"**.
-   - **Preview Diff** drawer showing exact `~/.ssh/config` and `~/.ssh/sshbuddy/*.conf` output before applying.
+   - Toggle for **"Use Keyclave as Default Global SSH Agent"**.
+   - **Preview Diff** drawer showing exact `~/.ssh/config` and `~/.ssh/keyclave/*.conf` output before applying.
 3. **Activity & Audit Log**:
    - Real-time scrollable log of signing attempts: timestamp, key, caller (`ssh` / `git` + PID), target user/purpose, forwarded badge, and result (`Approved`, `Cached`, `Denied`, `Timed Out`).
 4. **Settings & System Health**:
@@ -425,8 +425,8 @@ Host *
 | **Identity Popup** | Polkit (`CheckAuthorization` -> PAM / `fprintd` / password); fallback `fprintd`+`mygo` modal / `pinentry` | `LocalAuthentication` (`LAContext` -> Touch ID / Apple Watch / password) |
 | **Caller Inspection** | `SO_PEERCRED` + `/proc/<pid>/{exe,cmdline}` | `LOCAL_PEERCRED` / `LOCAL_PEERPID` + `proc_pidpath` / `sysctl` |
 | **Lock/Sleep Events** | D-Bus `login1` (`PrepareForSleep`, `Lock`) & `ScreenSaver` | `NSWorkspaceWillSleepNotification` & `com.apple.screenIsLocked` |
-| **Agent Socket** | `$XDG_RUNTIME_DIR/sshbuddy/agent.sock` | `~/.sshbuddy/agent.sock` |
-| **Config & Data Dirs** | `~/.config/sshbuddy/`, `~/.local/share/sshbuddy/`, `~/.local/state/sshbuddy/` | `~/Library/Application Support/sshbuddy/`, `~/Library/Logs/sshbuddy/` |
+| **Agent Socket** | `$XDG_RUNTIME_DIR/keyclave/agent.sock` | `~/.keyclave/agent.sock` |
+| **Config & Data Dirs** | `~/.config/keyclave/`, `~/.local/share/keyclave/`, `~/.local/state/keyclave/` | `~/Library/Application Support/keyclave/`, `~/Library/Logs/keyclave/` |
 | **Autostart** | `systemd --user` service / XDG `.desktop` | `SMAppService` / `~/Library/LaunchAgents/` |
 | **Packaging** | `.deb`, `.rpm`, Arch `PKGBUILD` (installs Polkit policy + `.desktop` + systemd unit) | Signed & notarized `.app` / `.dmg` with `keychain-access-groups` entitlement |
 
@@ -451,14 +451,14 @@ Host *
 ### 10.1 On-Disk Application Data
 - **Config (`config.toml`)**: Global preferences (default backend, default policy, TTL duration, auto-lock on sleep/lock, global `~/.ssh/config` default agent toggle, notifications).
 - **Key Registry (`keys/index.json` + `<id>.tpm` / `<id>.pub`)**: Non-secret key metadata, backend references, approval policies.
-- **Host Mappings (`hosts.json`)**: Source of truth rendered deterministically into `~/.ssh/sshbuddy/hosts.conf`.
+- **Host Mappings (`hosts.json`)**: Source of truth rendered deterministically into `~/.ssh/keyclave/hosts.conf`.
 - **Audit Log (`audit.jsonl`)**: Append-only structured JSON lines with size-based rotation (no sensitive payload material stored—only timestamp, key ID/fingerprint, caller exe/PID, purpose, forwarded flag, decision).
 
 ### 10.2 Proposed Go Repository Structure
 ```text
-sshbuddy/
+keyclave/
 ├── cmd/
-│   └── sshbuddy/
+│   └── keyclave/
 │       └── main.go                 # CLI entrypoint: GUI (default), `agent`, `status`, `doctor`
 ├── internal/
 │   ├── agent/                      # OpenSSH ExtendedAgent server, session-bind, SSHSIG parser
@@ -483,13 +483,13 @@ sshbuddy/
 │   └── ui/                         # egoist/mygo native UI views, tray menu, notifications
 ├── packaging/
 │   ├── linux/
-│   │   ├── io.sshbuddy.policy      # Polkit action definition
-│   │   ├── sshbuddy.service        # systemd --user service
-│   │   └── sshbuddy.desktop        # Desktop entry
+│   │   ├── io.keyclave.policy      # Polkit action definition
+│   │   ├── keyclave.service        # systemd --user service
+│   │   └── keyclave.desktop        # Desktop entry
 │   └── macos/
 │       ├── Info.plist
-│       ├── sshbuddy.entitlements   # keychain-access-groups
-│       └── io.sshbuddy.agent.plist # LaunchAgent template
+│       ├── keyclave.entitlements   # keychain-access-groups
+│       └── io.keyclave.agent.plist # LaunchAgent template
 ├── docs/
 │   └── design.md
 ├── go.mod
@@ -504,10 +504,10 @@ sshbuddy/
 - Implement `internal/agent` (`ExtendedAgent`, `SignWithFlags`, `session-bind`, `SSHSIG` parsing) and `internal/peer` (`SO_PEERCRED` + `/proc`).
 - Implement Linux `tpm2` (`google/go-tpm` + `go-tpm-keyfiles`) and `secret-service` (`godbus`) backends.
 - Implement `internal/sshconfig` with `Include` management, backups, `ssh -G` validation, and `.pub` key export.
-- Implement CLI subcommands (`sshbuddy agent`, `sshbuddy doctor`) for end-to-end verification with real `ssh` and `git`.
+- Implement CLI subcommands (`keyclave agent`, `keyclave doctor`) for end-to-end verification with real `ssh` and `git`.
 
 ### Phase 2 — Native Identity Verification & `mygo` GUI (Linux)
-- Implement Linux Polkit D-Bus verifier + `io.sshbuddy.policy`, plus `fprintd` / `mygo` modal and `pinentry` fallbacks.
+- Implement Linux Polkit D-Bus verifier + `io.keyclave.policy`, plus `fprintd` / `mygo` modal and `pinentry` fallbacks.
 - Implement `internal/policy` (per-key policies, TTL cache, D-Bus `logind`/ScreenSaver lock invalidation).
 - Build `egoist/mygo` Native UI (Keys, SSH Hosts & Config, Activity Log, Diagnostics) + system tray and desktop notifications.
 

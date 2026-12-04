@@ -13,10 +13,10 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/sshbuddy/sshbuddy/internal/config"
+	"github.com/flaneur2020/keyclave/internal/config"
 )
 
-const seclaveTagPrefix = "io.sshbuddy.seclave."
+const seclaveTagPrefix = "io.keyclave.seclave."
 
 // SecureEnclaveBackend manages hardware-backed non-exportable ECDSA P-256 SSH keys
 // inside the Apple Secure Enclave via Security.framework (purego, no CGO).
@@ -95,7 +95,7 @@ func (b *SecureEnclaveBackend) Generate(_ context.Context, keyID string, opts Ge
 	defer f.CFRelease(privAttrs)
 	tag := f.cfData([]byte(seclaveTagPrefix + keyID))
 	defer f.CFRelease(tag)
-	label := f.cfString("SSHBuddy Secure Enclave Key: " + opts.Name)
+	label := f.cfString("Keyclave Secure Enclave Key: " + opts.Name)
 	defer f.CFRelease(label)
 
 	f.CFDictionarySetValue(privAttrs, f.kSecAttrIsPermanent, f.kCFBooleanTrue)

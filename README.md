@@ -1,6 +1,6 @@
-# SSHBuddy
+# Keyclave
 
-**SSHBuddy** is a pure-Go (`CGO_ENABLED=0`) desktop application and OpenSSH agent for **Linux** and **macOS** built with [`github.com/egoist/mygo`](https://github.com/egoist/mygo).
+**Keyclave** is a pure-Go (`CGO_ENABLED=0`) desktop application and OpenSSH agent for **Linux** and **macOS** built with [`github.com/egoist/mygo`](https://github.com/egoist/mygo).
 
 It stores SSH private keys in hardware security modules (**TPM 2.0** on Linux, **Secure Enclave** on macOS) or OS keyrings (**Secret Service / KWallet** on Linux, **Keychain** on macOS), enforces OS-native identity verification popups whenever a key is used to sign, and automatically manages `~/.ssh/config` via non-destructive `Include` directives.
 
@@ -23,7 +23,7 @@ See [docs/design.md](docs/design.md) for the complete architecture and threat mo
   - Displays caller process (`SO_PEERCRED` / `LOCAL_PEERPID`), SSH username, Git `SSHSIG` intent, and prominent warnings for forwarded SSH agent requests (`session-bind@openssh.com`).
   - Per-key policies (`always`, `ttl`, `session`, `notify-only`) automatically cleared on screen lock or sleep.
 - **Automatic `~/.ssh/config` Management**:
-  - Keeps user config untouched by injecting minimal sentinel-bounded `Include` directives pointing to `~/.ssh/sshbuddy/{hosts.conf,default.conf}` and exported public keys `~/.ssh/sshbuddy/keys/*.pub` with `IdentitiesOnly yes`.
+  - Keeps user config untouched by injecting minimal sentinel-bounded `Include` directives pointing to `~/.ssh/keyclave/{hosts.conf,default.conf}` and exported public keys `~/.ssh/keyclave/keys/*.pub` with `IdentitiesOnly yes`.
   - Validates every change with `ssh -F <tmp> -G localhost` before writing, creates timestamped backups, and detects conflicts.
 - **Lightweight Native Desktop GUI (`egoist/mygo`)**:
   - GPU-rendered native UI (`mygo/ui`) with system tray / menu bar, signing activity audit log, diagnostics checklist, and Git SSH commit signing helper.
@@ -63,23 +63,23 @@ make vet
    ```
 3. Check system readiness:
    ```bash
-   sshbuddy doctor
+   keyclave doctor
    ```
-4. Launch the desktop app (or run headless via `sshbuddy agent`):
+4. Launch the desktop app (or run headless via `keyclave agent`):
    ```bash
-   sshbuddy
+   keyclave
    ```
 
 ### macOS
-1. Build and bundle `SSHBuddy.app`:
+1. Build and bundle `Keyclave.app`:
    ```bash
    make bundle-macos
    ```
-2. For Secure Enclave & Data Protection Keychain support, sign the `.app` bundle with an Apple Development or Developer ID certificate using `packaging/macos/sshbuddy.entitlements`:
+2. For Secure Enclave & Data Protection Keychain support, sign the `.app` bundle with an Apple Development or Developer ID certificate using `packaging/macos/keyclave.entitlements`:
    ```bash
    codesign --force --sign "Developer ID Application: YOUR NAME" \
-     --entitlements packaging/macos/sshbuddy.entitlements \
-     dist/SSHBuddy.app
+     --entitlements packaging/macos/keyclave.entitlements \
+     dist/Keyclave.app
    ```
    *(Unsigned local builds automatically fall back to the macOS Login Keychain.)*
 
@@ -88,12 +88,12 @@ make vet
 ## CLI Commands
 
 ```text
-sshbuddy                                # Launch desktop GUI & embedded SSH agent
-sshbuddy agent                          # Run headless SSH agent daemon
-sshbuddy doctor [--json]                # Check TPM/Secure Enclave, verifiers & ~/.ssh/config
-sshbuddy status [--json]                # Show running agent status
-sshbuddy lock                           # Immediately clear all cached approvals
-sshbuddy keys list|generate|import|delete|test-sign
-sshbuddy hosts list|add|remove|sync|preview
-sshbuddy version
+keyclave                                # Launch desktop GUI & embedded SSH agent
+keyclave agent                          # Run headless SSH agent daemon
+keyclave doctor [--json]                # Check TPM/Secure Enclave, verifiers & ~/.ssh/config
+keyclave status [--json]                # Show running agent status
+keyclave lock                           # Immediately clear all cached approvals
+keyclave keys list|generate|import|delete|test-sign
+keyclave hosts list|add|remove|sync|preview
+keyclave version
 ```

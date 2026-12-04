@@ -205,7 +205,7 @@ func AtomicWriteFile(path string, data []byte, perm os.FileMode) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".sshbuddy-tmp-*")
+	tmp, err := os.CreateTemp(dir, ".keyclave-tmp-*")
 	if err != nil {
 		return err
 	}

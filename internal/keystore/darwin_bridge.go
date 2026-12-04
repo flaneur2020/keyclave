@@ -276,7 +276,7 @@ func osStatusError(op string, status int32) error {
 	case errSecAuthFailed:
 		return errors.New("authentication failed")
 	case errSecMissingEntitlement:
-		return fmt.Errorf("%s: missing keychain-access-groups entitlement (OSStatus -34018); sign SSHBuddy.app with a valid Apple Development/Developer ID certificate", op)
+		return fmt.Errorf("%s: missing keychain-access-groups entitlement (OSStatus -34018); sign Keyclave.app with a valid Apple Development/Developer ID certificate", op)
 	default:
 		return fmt.Errorf("%s failed (OSStatus %d)", op, status)
 	}

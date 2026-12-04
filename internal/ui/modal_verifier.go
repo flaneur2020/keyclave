@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/sshbuddy/sshbuddy/internal/auth"
+	"github.com/flaneur2020/keyclave/internal/auth"
 )
 
 type modalDecision struct {
@@ -48,7 +48,7 @@ func (m *ModalVerifier) SetWakeCallback(fn func()) {
 	m.mu.Unlock()
 }
 
-func (m *ModalVerifier) Name() string      { return "sshbuddy-modal" }
+func (m *ModalVerifier) Name() string      { return "keyclave-modal" }
 func (m *ModalVerifier) SupportsPIN() bool { return true }
 
 func (m *ModalVerifier) Available(_ context.Context) (bool, string) {
@@ -58,7 +58,7 @@ func (m *ModalVerifier) Available(_ context.Context) (bool, string) {
 	if !active {
 		return false, "GUI window not running (headless mode)"
 	}
-	return true, "SSHBuddy in-app verification modal ready (supports TPM PIN)"
+	return true, "Keyclave in-app verification modal ready (supports TPM PIN)"
 }
 
 func (m *ModalVerifier) Verify(ctx context.Context, sc auth.SignContext) (*auth.Result, error) {

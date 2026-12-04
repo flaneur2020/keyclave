@@ -9,15 +9,15 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/sshbuddy/sshbuddy/internal/app"
-	"github.com/sshbuddy/sshbuddy/internal/audit"
-	"github.com/sshbuddy/sshbuddy/internal/auth"
+	"github.com/flaneur2020/keyclave/internal/app"
+	"github.com/flaneur2020/keyclave/internal/audit"
+	"github.com/flaneur2020/keyclave/internal/auth"
 )
 
-// RunDesktop launches the full SSHBuddy mygo desktop app, system tray/menu bar,
+// RunDesktop launches the full Keyclave mygo desktop app, system tray/menu bar,
 // power lock/sleep watchers, desktop notifications, and embedded SSH agent.
 func RunDesktop() error {
-	mygo.App.SetName("SSHBuddy")
+	mygo.App.SetName("Keyclave")
 	mygo.App.SetVersion(app.Version)
 
 	if !mygo.App.RequestSingleInstanceLock() {
@@ -93,9 +93,9 @@ func RunDesktop() error {
 		st := svc.Status()
 		keys := svc.Keys()
 
-		statusLabel := fmt.Sprintf("SSHBuddy Active (%d keys)", st.KeyCount)
+		statusLabel := fmt.Sprintf("Keyclave Active (%d keys)", st.KeyCount)
 		if !st.AgentRunning {
-			statusLabel = "SSHBuddy Agent Stopped"
+			statusLabel = "Keyclave Agent Stopped"
 		}
 
 		copyItems := make([]*mygo.MenuItem, 0, len(keys))
@@ -108,7 +108,7 @@ func RunDesktop() error {
 				Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 					mygo.Clipboard.WriteText(pub)
 					mygo.NewNotification(mygo.NotificationOptions{
-						Title:  "SSHBuddy",
+						Title:  "Keyclave",
 						Body:   "Copied public key for " + name,
 						Silent: true,
 					}).Show()
@@ -123,7 +123,7 @@ func RunDesktop() error {
 			{Label: statusLabel, Disabled: true},
 			mygo.Separator(),
 			{
-				Label: "Open SSHBuddy",
+				Label: "Open Keyclave",
 				Click: func(_ *mygo.MenuItem, _ *mygo.Window) { showWindow() },
 			},
 			{
@@ -139,7 +139,7 @@ func RunDesktop() error {
 			},
 			mygo.Separator(),
 			{
-				Label: "Quit SSHBuddy",
+				Label: "Quit Keyclave",
 				Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 					mu.Lock()
 					quitting = true
@@ -162,7 +162,7 @@ func RunDesktop() error {
 		case audit.DecisionDenied, audit.DecisionTimedOut, audit.DecisionError:
 			if cfg.NotifyOnDenied {
 				mygo.NewNotification(mygo.NotificationOptions{
-					Title:    "SSHBuddy — Signing Blocked",
+					Title:    "Keyclave — Signing Blocked",
 					Subtitle: e.KeyName,
 					Body:     fmt.Sprintf("%s (%s) by %s", e.Decision, e.Purpose, e.CallerExe),
 				}).Show()
@@ -170,7 +170,7 @@ func RunDesktop() error {
 		case audit.DecisionCached, audit.DecisionNotify:
 			if cfg.NotifyOnSign {
 				mygo.NewNotification(mygo.NotificationOptions{
-					Title:    "SSHBuddy — Key Used",
+					Title:    "Keyclave — Key Used",
 					Subtitle: e.KeyName,
 					Body:     fmt.Sprintf("Authorized %s for %s", e.Purpose, e.CallerExe),
 					Silent:   true,
@@ -216,10 +216,10 @@ func RunDesktop() error {
 
 		// Create tray / menu bar icon.
 		if t, err := mygo.NewTray(mygo.TrayOptions{
-			ID:             "io.sshbuddy.tray",
+			ID:             "io.keyclave.tray",
 			Icon:           TrayIconPNG(),
 			IconIsTemplate: true,
-			ToolTip:        "SSHBuddy — Hardware SSH Key Manager",
+			ToolTip:        "Keyclave — Hardware SSH Key Manager",
 		}); err == nil {
 			mu.Lock()
 			tray = t
@@ -230,7 +230,7 @@ func RunDesktop() error {
 
 		// Create main application window with integrated title bar and neutral Zinc background.
 		winOpts := mygo.WindowOptions{
-			Title:           "SSHBuddy",
+			Title:           "Keyclave",
 			Width:           1080,
 			Height:          680,
 			MinWidth:        860,

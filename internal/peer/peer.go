@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// CallerInfo describes the local OS process connected to an SSHBuddy Unix socket.
+// CallerInfo describes the local OS process connected to an Keyclave Unix socket.
 type CallerInfo struct {
 	PID          int      `json:"pid"`
 	UID          uint32   `json:"uid"`

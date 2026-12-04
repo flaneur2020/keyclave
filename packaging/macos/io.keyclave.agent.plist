@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>io.sshbuddy.agent</string>
+  <string>io.keyclave.agent</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/Applications/SSHBuddy.app/Contents/MacOS/sshbuddy</string>
+    <string>/Applications/Keyclave.app/Contents/MacOS/keyclave</string>
   </array>
   <key>RunAtLoad</key>
   <true/>

@@ -11,12 +11,12 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/sshbuddy/sshbuddy/internal/app"
-	"github.com/sshbuddy/sshbuddy/internal/config"
-	"github.com/sshbuddy/sshbuddy/internal/ipc"
-	"github.com/sshbuddy/sshbuddy/internal/keystore"
-	"github.com/sshbuddy/sshbuddy/internal/paths"
-	"github.com/sshbuddy/sshbuddy/internal/ui"
+	"github.com/flaneur2020/keyclave/internal/app"
+	"github.com/flaneur2020/keyclave/internal/config"
+	"github.com/flaneur2020/keyclave/internal/ipc"
+	"github.com/flaneur2020/keyclave/internal/keystore"
+	"github.com/flaneur2020/keyclave/internal/paths"
+	"github.com/flaneur2020/keyclave/internal/ui"
 )
 
 func main() {
@@ -60,7 +60,7 @@ func main() {
 			fatal(err)
 		}
 	case "version", "-v", "--version":
-		fmt.Printf("sshbuddy %s (%s/%s)\n", app.Version, runtime.GOOS, runtime.GOARCH)
+		fmt.Printf("keyclave %s (%s/%s)\n", app.Version, runtime.GOOS, runtime.GOARCH)
 	case "help", "-h", "--help":
 		printUsage()
 	default:
@@ -71,16 +71,16 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Print(`SSHBuddy — Hardware & Keyring SSH Key Manager with OS Identity Verification
+	fmt.Print(`Keyclave — Hardware & Keyring SSH Key Manager with OS Identity Verification
 
 Usage:
-  sshbuddy [command] [flags]
+  keyclave [command] [flags]
 
 Commands:
-  (no args) / gui          Launch the SSHBuddy desktop GUI & tray app with embedded SSH agent
-  agent                    Run SSHBuddy as a headless SSH agent daemon (ideal for systemd --user)
+  (no args) / gui          Launch the Keyclave desktop GUI & tray app with embedded SSH agent
+  agent                    Run Keyclave as a headless SSH agent daemon (ideal for systemd --user)
   doctor [--json]          Check TPM/Secure Enclave, keyrings, Polkit/Touch ID, and ~/.ssh/config health
-  status [--json]          Show live status of the running SSHBuddy agent
+  status [--json]          Show live status of the running Keyclave agent
   lock                     Immediately lock and clear all cached approval grants
   keys <subcommand>        Manage SSH keys (list, generate, import, delete, test-sign)
   hosts <subcommand>       Manage ~/.ssh/config host bindings (list, add, remove, sync, preview)
@@ -111,11 +111,11 @@ func runAgent(args []string) error {
 	}
 	defer svc.Stop()
 
-	fmt.Printf("SSHBuddy agent listening on %s\n", svc.Paths().AgentSocket)
+	fmt.Printf("Keyclave agent listening on %s\n", svc.Paths().AgentSocket)
 	fmt.Printf("Export in shell for Git/ssh-add: export SSH_AUTH_SOCK=%q\n", svc.Paths().AgentSocket)
 
 	<-ctx.Done()
-	fmt.Println("\nShutting down SSHBuddy agent...")
+	fmt.Println("\nShutting down Keyclave agent...")
 	return nil
 }
 
@@ -145,7 +145,7 @@ func runDoctor(args []string) error {
 		return enc.Encode(rep)
 	}
 
-	fmt.Printf("SSHBuddy Doctor — v%s (%s/%s)\n", rep.Version, rep.OS, rep.Arch)
+	fmt.Printf("Keyclave Doctor — v%s (%s/%s)\n", rep.Version, rep.OS, rep.Arch)
 	fmt.Printf("  OpenSSH:      %s\n", rep.OpenSSHVersion)
 	fmt.Printf("  Agent Socket: %s (running: %v)\n\n", rep.SocketPath, rep.AgentRunning)
 
@@ -212,7 +212,7 @@ func runStatus(args []string) error {
 	if st.AgentRunning {
 		state = "running"
 	}
-	fmt.Printf("SSHBuddy v%s (%s/%s)\n", st.Version, st.OS, st.Arch)
+	fmt.Printf("Keyclave v%s (%s/%s)\n", st.Version, st.OS, st.Arch)
 	fmt.Printf("  Agent:            %s\n", state)
 	fmt.Printf("  Socket:           %s\n", st.SocketPath)
 	fmt.Printf("  Managed Keys:     %d\n", st.KeyCount)
@@ -229,7 +229,7 @@ func runLock() error {
 	}
 	var out map[string]bool
 	if err := ipc.Call(p.ControlSocket, "lock", nil, &out); err != nil {
-		return fmt.Errorf("failed to contact running sshbuddy instance at %s: %w", p.ControlSocket, err)
+		return fmt.Errorf("failed to contact running keyclave instance at %s: %w", p.ControlSocket, err)
 	}
 	fmt.Println("Locked: all cached approvals cleared.")
 	return nil
@@ -237,7 +237,7 @@ func runLock() error {
 
 func runKeys(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: sshbuddy keys [list|generate|import|delete|test-sign]")
+		return fmt.Errorf("usage: keyclave keys [list|generate|import|delete|test-sign]")
 	}
 	svc, err := app.NewService(app.Options{})
 	if err != nil {
@@ -309,7 +309,7 @@ func runKeys(args []string) error {
 
 	case "delete":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: sshbuddy keys delete <name-or-id>")
+			return fmt.Errorf("usage: keyclave keys delete <name-or-id>")
 		}
 		id, err := resolveKeyID(svc, args[1])
 		if err != nil {
@@ -323,7 +323,7 @@ func runKeys(args []string) error {
 
 	case "test-sign":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: sshbuddy keys test-sign <name-or-id>")
+			return fmt.Errorf("usage: keyclave keys test-sign <name-or-id>")
 		}
 		id, err := resolveKeyID(svc, args[1])
 		if err != nil {
@@ -351,7 +351,7 @@ func resolveKeyID(svc *app.Service, query string) (string, error) {
 
 func runHosts(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: sshbuddy hosts [list|add|remove|sync|preview]")
+		return fmt.Errorf("usage: keyclave hosts [list|add|remove|sync|preview]")
 	}
 	svc, err := app.NewService(app.Options{})
 	if err != nil {
@@ -401,7 +401,7 @@ func runHosts(args []string) error {
 
 	case "remove":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: sshbuddy hosts remove <host-pattern-or-id>")
+			return fmt.Errorf("usage: keyclave hosts remove <host-pattern-or-id>")
 		}
 		target := strings.TrimSpace(args[1])
 		for _, h := range svc.Hosts() {
@@ -429,9 +429,9 @@ func runHosts(args []string) error {
 		}
 		fmt.Println("=== ~/.ssh/config ===")
 		fmt.Print(prev.MainConfig)
-		fmt.Println("\n=== ~/.ssh/sshbuddy/hosts.conf ===")
+		fmt.Println("\n=== ~/.ssh/keyclave/hosts.conf ===")
 		fmt.Print(prev.HostsConf)
-		fmt.Println("\n=== ~/.ssh/sshbuddy/default.conf ===")
+		fmt.Println("\n=== ~/.ssh/keyclave/default.conf ===")
 		fmt.Print(prev.DefaultConf)
 		return nil
 
@@ -441,6 +441,6 @@ func runHosts(args []string) error {
 }
 
 func fatal(err error) {
-	fmt.Fprintf(os.Stderr, "sshbuddy: %v\n", err)
+	fmt.Fprintf(os.Stderr, "keyclave: %v\n", err)
 	os.Exit(1)
 }

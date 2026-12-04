@@ -14,23 +14,23 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sshbuddy/sshbuddy/internal/agent"
-	"github.com/sshbuddy/sshbuddy/internal/audit"
-	"github.com/sshbuddy/sshbuddy/internal/auth"
-	"github.com/sshbuddy/sshbuddy/internal/config"
-	"github.com/sshbuddy/sshbuddy/internal/ipc"
-	"github.com/sshbuddy/sshbuddy/internal/keystore"
-	"github.com/sshbuddy/sshbuddy/internal/memsec"
-	"github.com/sshbuddy/sshbuddy/internal/paths"
-	"github.com/sshbuddy/sshbuddy/internal/peer"
-	"github.com/sshbuddy/sshbuddy/internal/policy"
-	"github.com/sshbuddy/sshbuddy/internal/sshconfig"
+	"github.com/flaneur2020/keyclave/internal/agent"
+	"github.com/flaneur2020/keyclave/internal/audit"
+	"github.com/flaneur2020/keyclave/internal/auth"
+	"github.com/flaneur2020/keyclave/internal/config"
+	"github.com/flaneur2020/keyclave/internal/ipc"
+	"github.com/flaneur2020/keyclave/internal/keystore"
+	"github.com/flaneur2020/keyclave/internal/memsec"
+	"github.com/flaneur2020/keyclave/internal/paths"
+	"github.com/flaneur2020/keyclave/internal/peer"
+	"github.com/flaneur2020/keyclave/internal/policy"
+	"github.com/flaneur2020/keyclave/internal/sshconfig"
 )
 
 // Version is overridden at link time via -ldflags.
 var Version = "0.1.0-dev"
 
-// StatusSnapshot summarizes the live runtime state of SSHBuddy.
+// StatusSnapshot summarizes the live runtime state of Keyclave.
 type StatusSnapshot struct {
 	Version         string `json:"version"`
 	OS              string `json:"os"`
@@ -85,7 +85,7 @@ type Service struct {
 	onChange   []func()
 }
 
-// NewService initializes all SSHBuddy subsystems.
+// NewService initializes all Keyclave subsystems.
 func NewService(opts Options) (*Service, error) {
 	memsec.HardenProcess()
 
@@ -344,7 +344,7 @@ func (s *Service) UpdateKeyPolicy(keyID string, pol config.ApprovalPolicy) (*con
 	return meta, nil
 }
 
-// SetKeyLoaded loads or unloads a managed key in the running SSHBuddy agent.
+// SetKeyLoaded loads or unloads a managed key in the running Keyclave agent.
 func (s *Service) SetKeyLoaded(keyID string, loaded bool) (*config.KeyMetadata, error) {
 	meta, err := s.registry.SetLoaded(keyID, loaded)
 	if err != nil {
@@ -417,7 +417,7 @@ func (s *Service) TestSign(ctx context.Context, keyID string) error {
 			UID:        uint32(os.Getuid()),
 			GID:        uint32(os.Getgid()),
 			Executable: exe,
-			Cmdline:    "sshbuddy test-sign",
+			Cmdline:    "keyclave test-sign",
 		},
 		Purpose:    "Self-Test Signature Verification",
 		RequirePIN: meta.HasPIN,
@@ -461,7 +461,7 @@ func (s *Service) TestSign(ctx context.Context, keyID string) error {
 		signOpts.PIN = eval.Result.PIN
 		signOpts.AuthCtx = eval.Result.AuthCtx
 	}
-	payload := []byte("sshbuddy-self-test-" + time.Now().UTC().Format(time.RFC3339Nano))
+	payload := []byte("keyclave-self-test-" + time.Now().UTC().Format(time.RFC3339Nano))
 	sig, signErr := s.registry.Sign(ctx, keyID, payload, signOpts)
 	if signErr != nil {
 		entry.Decision = audit.DecisionError
@@ -574,7 +574,7 @@ func (s *Service) PreviewSSHConfig() (*sshconfig.PreviewResult, error) {
 	return s.sshMgr.Preview(s.Keys(), s.Hosts(), s.Config())
 }
 
-// SyncSSHConfig exports public keys and updates ~/.ssh/sshbuddy/* and ~/.ssh/config.
+// SyncSSHConfig exports public keys and updates ~/.ssh/keyclave/* and ~/.ssh/config.
 func (s *Service) SyncSSHConfig() error {
 	return s.sshMgr.Sync(s.Keys(), s.Hosts(), s.Config())
 }

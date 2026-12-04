@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sshbuddy/sshbuddy/internal/audit"
-	"github.com/sshbuddy/sshbuddy/internal/auth"
-	"github.com/sshbuddy/sshbuddy/internal/config"
+	"github.com/flaneur2020/keyclave/internal/audit"
+	"github.com/flaneur2020/keyclave/internal/auth"
+	"github.com/flaneur2020/keyclave/internal/config"
 )
 
 func TestPolicyModesAndSecurityInvariants(t *testing.T) {

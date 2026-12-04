@@ -9,11 +9,11 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/sshbuddy/sshbuddy/internal/config"
-	"github.com/sshbuddy/sshbuddy/internal/memsec"
+	"github.com/flaneur2020/keyclave/internal/config"
+	"github.com/flaneur2020/keyclave/internal/memsec"
 )
 
-const macKeychainService = "io.sshbuddy.keys"
+const macKeychainService = "io.keyclave.keys"
 
 // MacOSKeychainBackend stores SSH private keys (Ed25519, ECDSA, RSA, imported keys)
 // in the macOS Data Protection Keychain (with automatic fallback to Login Keychain
@@ -89,7 +89,7 @@ func (b *MacOSKeychainBackend) addItem(f *darwinFrameworks, keyID, name string, 
 	defer f.CFRelease(svc)
 	acct := f.cfString(keyID)
 	defer f.CFRelease(acct)
-	label := f.cfString("SSHBuddy Key: " + name)
+	label := f.cfString("Keyclave Key: " + name)
 	defer f.CFRelease(label)
 	val := f.cfData(pemBytes)
 	defer f.CFRelease(val)

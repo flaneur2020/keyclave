@@ -25,8 +25,8 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 
-	"github.com/sshbuddy/sshbuddy/internal/config"
-	"github.com/sshbuddy/sshbuddy/internal/memsec"
+	"github.com/flaneur2020/keyclave/internal/config"
+	"github.com/flaneur2020/keyclave/internal/memsec"
 )
 
 // Common SSH key algorithm identifiers.
@@ -242,7 +242,7 @@ func (r *Registry) Generate(ctx context.Context, opts GenerateOptions) (*config.
 		opts.Algorithm = algs[0]
 	}
 	if opts.Comment == "" {
-		opts.Comment = opts.Name + "@sshbuddy"
+		opts.Comment = opts.Name + "@keyclave"
 	}
 	if opts.Policy.Mode == "" {
 		opts.Policy = config.ApprovalPolicy{Mode: config.ApprovalAlways, TTLSeconds: 300}
@@ -298,7 +298,7 @@ func (r *Registry) Import(ctx context.Context, pemBytes []byte, opts ImportOptio
 		return nil, fmt.Errorf("backend %s unavailable: %s", opts.Backend, reason)
 	}
 	if opts.Comment == "" {
-		opts.Comment = opts.Name + "@sshbuddy"
+		opts.Comment = opts.Name + "@keyclave"
 	}
 	if opts.Policy.Mode == "" {
 		opts.Policy = config.ApprovalPolicy{Mode: config.ApprovalAlways, TTLSeconds: 300}

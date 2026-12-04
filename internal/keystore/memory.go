@@ -8,7 +8,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/sshbuddy/sshbuddy/internal/config"
+	"github.com/flaneur2020/keyclave/internal/config"
 )
 
 // MemoryBackend is an ephemeral in-memory keystore intended exclusively for automated tests.

@@ -13,12 +13,12 @@ import (
 	mygoui "github.com/egoist/mygo/ui"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/sshbuddy/sshbuddy/internal/app"
-	"github.com/sshbuddy/sshbuddy/internal/auth"
-	"github.com/sshbuddy/sshbuddy/internal/config"
-	"github.com/sshbuddy/sshbuddy/internal/keystore"
-	"github.com/sshbuddy/sshbuddy/internal/paths"
-	"github.com/sshbuddy/sshbuddy/internal/peer"
+	"github.com/flaneur2020/keyclave/internal/app"
+	"github.com/flaneur2020/keyclave/internal/auth"
+	"github.com/flaneur2020/keyclave/internal/config"
+	"github.com/flaneur2020/keyclave/internal/keystore"
+	"github.com/flaneur2020/keyclave/internal/paths"
+	"github.com/flaneur2020/keyclave/internal/peer"
 )
 
 func dumpFrame(t *testing.T, dir, name string, tester *mygoui.Tester) {
@@ -44,7 +44,7 @@ func TestAppUIRedesignedWorkspaceAndSafety(t *testing.T) {
 	defer cancel()
 
 	p := paths.NewFromBase(t.TempDir())
-	shotDir := os.Getenv("SSHBUDDY_DUMP_SCREENSHOTS")
+	shotDir := os.Getenv("KEYCLAVE_DUMP_SCREENSHOTS")
 
 	modal := NewModalVerifier(nil)
 	modal.SetActive(true)

@@ -15,11 +15,11 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 
-	"github.com/sshbuddy/sshbuddy/internal/audit"
-	"github.com/sshbuddy/sshbuddy/internal/auth"
-	"github.com/sshbuddy/sshbuddy/internal/keystore"
-	"github.com/sshbuddy/sshbuddy/internal/peer"
-	"github.com/sshbuddy/sshbuddy/internal/policy"
+	"github.com/flaneur2020/keyclave/internal/audit"
+	"github.com/flaneur2020/keyclave/internal/auth"
+	"github.com/flaneur2020/keyclave/internal/keystore"
+	"github.com/flaneur2020/keyclave/internal/peer"
+	"github.com/flaneur2020/keyclave/internal/policy"
 )
 
 const extSessionBind = "session-bind@openssh.com"
@@ -240,7 +240,7 @@ func (c *connAgent) Sign(key ssh.PublicKey, data []byte) (*ssh.Signature, error)
 func (c *connAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.SignatureFlags) (*ssh.Signature, error) {
 	meta, ok := c.server.registry.FindByPublicKey(key)
 	if ok && meta.Unloaded {
-		return nil, fmt.Errorf("key %s is currently unloaded from sshbuddy agent", meta.Name)
+		return nil, fmt.Errorf("key %s is currently unloaded from keyclave agent", meta.Name)
 	}
 	if !ok {
 		c.server.mu.RLock()
@@ -252,7 +252,7 @@ func (c *connAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.Si
 			}
 			return c.server.ephemeral.Sign(key, data)
 		}
-		return nil, fmt.Errorf("key %s not managed by sshbuddy", ssh.FingerprintSHA256(key))
+		return nil, fmt.Errorf("key %s not managed by keyclave", ssh.FingerprintSHA256(key))
 	}
 
 	payload := InspectSignPayload(data)
@@ -349,7 +349,7 @@ func (c *connAgent) Add(key agent.AddedKey) error {
 	allow := c.server.allowEphemeralSSHAdd
 	c.server.mu.RUnlock()
 	if !allow {
-		return errors.New("ssh-add is disabled; add or import keys using SSHBuddy")
+		return errors.New("ssh-add is disabled; add or import keys using Keyclave")
 	}
 	return c.server.ephemeral.Add(key)
 }
@@ -359,7 +359,7 @@ func (c *connAgent) Remove(key ssh.PublicKey) error {
 	allow := c.server.allowEphemeralSSHAdd
 	c.server.mu.RUnlock()
 	if !allow {
-		return errors.New("ssh-add -d is disabled; delete keys using SSHBuddy")
+		return errors.New("ssh-add -d is disabled; delete keys using Keyclave")
 	}
 	return c.server.ephemeral.Remove(key)
 }

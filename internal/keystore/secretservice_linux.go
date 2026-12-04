@@ -12,8 +12,8 @@ import (
 	"github.com/godbus/dbus/v5"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/sshbuddy/sshbuddy/internal/config"
-	"github.com/sshbuddy/sshbuddy/internal/memsec"
+	"github.com/flaneur2020/keyclave/internal/config"
+	"github.com/flaneur2020/keyclave/internal/memsec"
 )
 
 const (
@@ -26,8 +26,8 @@ const (
 	ssItemIface      = "org.freedesktop.Secret.Item"
 	ssSessionIface   = "org.freedesktop.Secret.Session"
 	ssPromptIface    = "org.freedesktop.Secret.Prompt"
-	ssAppAttribute   = "sshbuddy"
-	ssServiceTagAttr = "io.sshbuddy.keys"
+	ssAppAttribute   = "keyclave"
+	ssServiceTagAttr = "io.keyclave.keys"
 )
 
 type dbusSecret struct {
@@ -106,7 +106,7 @@ func (b *SecretServiceBackend) storeKey(ctx context.Context, keyID string, signe
 	}
 
 	props := map[string]dbus.Variant{
-		ssItemIface + ".Label": dbus.MakeVariant("SSHBuddy SSH Key: " + name),
+		ssItemIface + ".Label": dbus.MakeVariant("Keyclave SSH Key: " + name),
 		ssItemIface + ".Attributes": dbus.MakeVariant(map[string]string{
 			"application": ssAppAttribute,
 			"service":     ssServiceTagAttr,

@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=SSHBuddy
+Name=Keyclave
 GenericName=SSH Key Manager
 Comment=Manage TPM and Keyring SSH private keys with OS identity verification
-Exec=sshbuddy
+Exec=keyclave
 Icon=dialog-password
 Terminal=false
 Categories=Utility;Security;Development;

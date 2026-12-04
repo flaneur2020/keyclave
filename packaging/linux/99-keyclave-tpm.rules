@@ -1,5 +1,5 @@
 # Grant members of the 'tss' group non-root access to the kernel TPM 2.0 resource manager.
-# Install to /etc/udev/rules.d/99-sshbuddy-tpm.rules and run:
+# Install to /etc/udev/rules.d/99-keyclave-tpm.rules and run:
 #   sudo udevadm control --reload-rules && sudo udevadm trigger
 #   sudo usermod -aG tss "$USER"
 KERNEL=="tpmrm[0-9]*", TAG+="systemd", MODE="0660", GROUP="tss"

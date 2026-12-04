@@ -10,7 +10,7 @@ import (
 
 // StartLockWatcher listens to systemd-logind PrepareForSleep / Lock signals and
 // FreeDesktop ScreenSaver ActiveChanged signals on Linux, invoking onLock so cached
-// approvals are cleared immediately even in headless `sshbuddy agent` mode.
+// approvals are cleared immediately even in headless `keyclave agent` mode.
 func StartLockWatcher(ctx context.Context, onScreenLock, onSleep func()) {
 	go watchSystemBus(ctx, onScreenLock, onSleep)
 	go watchSessionBus(ctx, onScreenLock)

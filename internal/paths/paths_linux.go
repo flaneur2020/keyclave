@@ -23,15 +23,15 @@ func defaultForHome(home string) *Paths {
 	}
 	runtimeBase := os.Getenv("XDG_RUNTIME_DIR")
 	if runtimeBase == "" {
-		runtimeBase = filepath.Join(os.TempDir(), fmt.Sprintf("sshbuddy-%d", os.Getuid()))
+		runtimeBase = filepath.Join(os.TempDir(), fmt.Sprintf("keyclave-%d", os.Getuid()))
 	}
 
-	configDir := filepath.Join(configBase, "sshbuddy")
-	dataDir := filepath.Join(dataBase, "sshbuddy")
-	stateDir := filepath.Join(stateBase, "sshbuddy")
-	runtimeDir := filepath.Join(runtimeBase, "sshbuddy")
+	configDir := filepath.Join(configBase, "keyclave")
+	dataDir := filepath.Join(dataBase, "keyclave")
+	stateDir := filepath.Join(stateBase, "keyclave")
+	runtimeDir := filepath.Join(runtimeBase, "keyclave")
 	sshDir := filepath.Join(home, ".ssh")
-	managedSSH := filepath.Join(sshDir, "sshbuddy")
+	managedSSH := filepath.Join(sshDir, "keyclave")
 
 	return &Paths{
 		HomeDir:           home,

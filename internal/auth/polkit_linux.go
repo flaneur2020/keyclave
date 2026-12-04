@@ -18,8 +18,8 @@ const (
 	polkitBusName     = "org.freedesktop.PolicyKit1"
 	polkitObjPath     = dbus.ObjectPath("/org/freedesktop/PolicyKit1/Authority")
 	polkitIface       = "org.freedesktop.PolicyKit1.Authority"
-	polkitActionSign  = "io.sshbuddy.sign"
-	polkitPolicyFile  = "/usr/share/polkit-1/actions/io.sshbuddy.policy"
+	polkitActionSign  = "io.keyclave.sign"
+	polkitPolicyFile  = "/usr/share/polkit-1/actions/io.keyclave.policy"
 	polkitFlagAllowUI = uint32(0x1)
 )
 
@@ -47,7 +47,7 @@ func NewPolkitVerifier() *PolkitVerifier {
 func (p *PolkitVerifier) Name() string      { return "polkit" }
 func (p *PolkitVerifier) SupportsPIN() bool { return false }
 
-// PolicyInstalled reports whether /usr/share/polkit-1/actions/io.sshbuddy.policy exists.
+// PolicyInstalled reports whether /usr/share/polkit-1/actions/io.keyclave.policy exists.
 func PolkitPolicyInstalled() bool {
 	_, err := os.Stat(polkitPolicyFile)
 	return err == nil
@@ -55,7 +55,7 @@ func PolkitPolicyInstalled() bool {
 
 func (p *PolkitVerifier) Available(_ context.Context) (bool, string) {
 	if !PolkitPolicyInstalled() {
-		return false, fmt.Sprintf("Polkit policy not installed at %s (install packaging/linux/io.sshbuddy.policy for native OS auth popups)", polkitPolicyFile)
+		return false, fmt.Sprintf("Polkit policy not installed at %s (install packaging/linux/io.keyclave.policy for native OS auth popups)", polkitPolicyFile)
 	}
 	conn, err := dbus.SystemBus()
 	if err != nil {
@@ -90,11 +90,11 @@ func (p *PolkitVerifier) Verify(ctx context.Context, sc SignContext) (*Result, e
 
 	details := map[string]string{
 		"polkit.message": sc.PromptMessage(),
-		"sshbuddy.key":   sc.Key.Name,
-		"sshbuddy.pid":   strconv.Itoa(sc.Caller.PID),
+		"keyclave.key":   sc.Key.Name,
+		"keyclave.pid":   strconv.Itoa(sc.Caller.PID),
 	}
 
-	cancelID := "sshbuddy-" + uuid.NewString()
+	cancelID := "keyclave-" + uuid.NewString()
 	obj := conn.Object(polkitBusName, polkitObjPath)
 
 	done := make(chan struct{})
