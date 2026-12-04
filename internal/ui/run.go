@@ -228,15 +228,23 @@ func RunDesktop() error {
 			rebuildTrayMenu()
 		}
 
-		// Create main application window.
-		w := mygo.NewWindow(mygo.WindowOptions{
-			Title:     "SSHBuddy",
-			Width:     1040,
-			Height:    700,
-			MinWidth:  820,
-			MinHeight: 540,
-			Content:   ui.View(appUI.View),
-		})
+		// Create modernized main application window with integrated title bar & macOS vibrancy.
+		winOpts := mygo.WindowOptions{
+			Title:           "SSHBuddy",
+			Width:           1120,
+			Height:          740,
+			MinWidth:        900,
+			MinHeight:       580,
+			TitleBarStyle:   mygo.TitleBarHiddenInset,
+			BackgroundColor: "light-dark(#F4F6FB, #0B0F19)",
+			Content:         ui.View(appUI.View),
+		}
+		if runtime.GOOS == "darwin" {
+			winOpts.Vibrancy = mygo.VibrancySidebar
+			winOpts.TrafficLightPosition = &mygo.Point{X: 16, Y: 16}
+		}
+
+		w := mygo.NewWindow(winOpts)
 		w.OnClose(func(e *mygo.CloseEvent) {
 			mu.Lock()
 			q := quitting
