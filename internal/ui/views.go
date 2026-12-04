@@ -772,6 +772,9 @@ func (u *AppUI) renderManagedInspector(c *ui.Context, p palette, k config.KeyMet
 				u.gitTargetKey = k
 				u.showGitModal = true
 			})
+			iconButton(c, p, "insp-delete", iconTrash, "Delete key", p.Danger, func() {
+				u.openDeleteModal("managed", k.ID, k.Name)
+			})
 		})
 
 		hairline(c, p)
@@ -886,19 +889,6 @@ func (u *AppUI) renderManagedInspector(c *ui.Context, p palette, k config.KeyMet
 				}
 			})
 		})
-
-		hairline(c, p)
-
-		// Danger Zone
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-			ui.Column(c).Gap(2).Grow(1).Children(func() {
-				ui.Text(c, "Danger zone").FontSize(13).FontWeight(600).TextColor(p.Danger)
-				ui.Text(c, "Permanently remove this key from its hardware or keyring store. Hardware keys cannot be recovered.").FontSize(11.5).TextColor(p.TextMuted)
-			})
-			if flatButton(c, p, "insp-delete", iconTrash, "Delete Key", false, true, false) {
-				u.openDeleteModal("managed", k.ID, k.Name)
-			}
-		})
 	})
 }
 
@@ -930,6 +920,9 @@ func (u *AppUI) renderLocalInspector(c *ui.Context, p palette, lk sshconfig.Plai
 				u.importPath = lk.Path
 				u.importName = lk.Name
 			}
+			iconButton(c, p, "local-delete", iconTrash, "Delete key pair", p.Danger, func() {
+				u.openDeleteModal("local", lk.Path, lk.Name)
+			})
 		})
 
 		// Insecure permissions actionable warning
@@ -999,19 +992,6 @@ func (u *AppUI) renderLocalInspector(c *ui.Context, p palette, lk sshconfig.Plai
 				})
 			})
 		}
-
-		hairline(c, p)
-
-		// Danger Zone
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-			ui.Column(c).Gap(2).Grow(1).Children(func() {
-				ui.Text(c, "Danger zone").FontSize(13).FontWeight(600).TextColor(p.Danger)
-				ui.Text(c, "Securely overwrite and remove this private key file and its .pub pair from ~/.ssh.").FontSize(11.5).TextColor(p.TextMuted)
-			})
-			if flatButton(c, p, "local-delete", iconTrash, "Delete Key Pair", false, true, false) {
-				u.openDeleteModal("local", lk.Path, lk.Name)
-			}
-		})
 	})
 }
 
