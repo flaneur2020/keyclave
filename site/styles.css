@@ -9,7 +9,9 @@
   --subtle: #666D7A;
   --accent: #10B981;
   --accent-hover: #059669;
+  --accent-divider: rgba(4, 26, 18, 0.22);
   --accent-ink: #041A12;
+  --display: 'Geist', 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   --sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -25,6 +27,7 @@
   --subtle: #788191;
   --accent: #059669;
   --accent-hover: #047857;
+  --accent-divider: rgba(255, 255, 255, 0.25);
   --accent-ink: #FFFFFF;
 }
 
@@ -91,9 +94,10 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
+  font-family: var(--display);
+  font-size: 14.5px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 
 .topbar-right {
@@ -155,16 +159,18 @@ button {
 
 .hero h1 {
   margin: 0 0 14px;
-  font-size: clamp(28px, 4.2vw, 42px);
-  line-height: 1.14;
+  font-family: var(--display);
+  font-size: clamp(30px, 4.4vw, 46px);
+  line-height: 1.08;
   font-weight: 600;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.035em;
 }
 
 .title-code {
   font-family: var(--mono);
-  font-size: 0.9em;
+  font-size: 0.88em;
   font-weight: 500;
+  letter-spacing: -0.02em;
 }
 
 .lead {
@@ -188,21 +194,87 @@ button {
   margin-top: 26px;
 }
 
+/* Split Download Button + Dropdown */
+.dl-dropdown {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+}
+
 .btn-primary {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 16px;
-  font-size: 13.5px;
-  font-weight: 600;
-  border-radius: 5px;
+  border: none;
   background: var(--accent);
   color: var(--accent-ink);
+  font-size: 13.5px;
+  font-weight: 600;
   transition: background-color 0.12s ease;
 }
 
 .btn-primary:hover {
   background: var(--accent-hover);
+}
+
+.dl-main {
+  padding: 9px 14px;
+  border-radius: 5px 0 0 5px;
+}
+
+.dl-caret {
+  padding: 0 10px;
+  border-radius: 0 5px 5px 0;
+  border-left: 1px solid var(--accent-divider);
+}
+
+.dl-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 248px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  z-index: 40;
+}
+
+.dl-menu[hidden] {
+  display: none;
+}
+
+.dl-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 10px;
+  border-radius: 4px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.dl-item:hover,
+.dl-item:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.dl-item-muted {
+  color: var(--muted);
+}
+
+.dl-ext {
+  font-size: 11px;
+  color: var(--subtle);
+}
+
+.dl-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
 }
 
 .link-quiet {
@@ -218,42 +290,15 @@ button {
   border-bottom-color: var(--border-strong);
 }
 
-.dl-meta {
-  display: flex;
-  flex-wrap: wrap;
+.release-spec {
+  margin-left: auto;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px 20px;
-  margin-top: 16px;
+  gap: 7px;
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--subtle);
-}
-
-.platform-links {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 7px;
-}
-
-.platform-links a {
-  color: var(--muted);
-}
-
-.platform-links a:hover {
-  color: var(--accent);
-}
-
-.sep {
-  color: var(--border-strong);
-}
-
-.release-spec {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
 }
 
 .dot {
@@ -266,7 +311,7 @@ button {
 
 /* Single Framed Desktop Window Screenshot */
 .window-frame {
-  margin: 34px 0 0;
+  margin: 30px 0 0;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface);
@@ -323,9 +368,10 @@ button {
 
 .cap-head h2 {
   margin: 0;
+  font-family: var(--display);
   font-size: 14.5px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 
 .cap-cell p {
@@ -364,6 +410,7 @@ button {
   .container { padding: 0 18px; }
   .nav { display: none; }
   .hero { padding: 42px 0 32px; }
+  .release-spec { margin-left: 0; width: 100%; }
   .cap-grid { grid-template-columns: 1fr; }
   .cap-cell { border-right: none; }
   .cap-cell:nth-last-child(2) { border-bottom: 1px solid var(--border); }

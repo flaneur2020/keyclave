@@ -7,7 +7,6 @@
 
   function applyTheme(theme) {
     root.setAttribute('data-theme', theme);
-    localStorage.setItem('keyclave-theme', theme);
     const sun = document.getElementById('icon-sun');
     const moon = document.getElementById('icon-moon');
     if (sun && moon) {
@@ -48,13 +47,44 @@
     }
   }
 
+  // Theme toggle — always defaults to dark mode unless user explicitly toggled.
   document.getElementById('theme-toggle')?.addEventListener('click', () => {
     const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    localStorage.setItem('keyclave-theme', next);
     applyTheme(next);
   });
 
   const saved = localStorage.getItem('keyclave-theme');
-  applyTheme(saved || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
+  applyTheme(saved === 'light' ? 'light' : 'dark');
+
+  // Download dropdown menu
+  const dropdown = document.getElementById('dl-dropdown');
+  const toggleBtn = document.getElementById('dl-toggle');
+  const menu = document.getElementById('dl-menu');
+
+  function setMenuOpen(open) {
+    if (!menu || !toggleBtn) return;
+    menu.hidden = !open;
+    toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  toggleBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setMenuOpen(menu.hidden);
+  });
+
+  document.addEventListener('click', (e) => {
+    if (dropdown && !dropdown.contains(e.target)) {
+      setMenuOpen(false);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      setMenuOpen(false);
+    }
+  });
+
   updateDownloads(latestTag);
 
   fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {

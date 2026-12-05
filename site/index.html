@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -26,7 +26,6 @@
 
       <div class="topbar-right">
         <nav class="nav" aria-label="Primary">
-          <a href="#capabilities">Capabilities</a>
           <a href="https://github.com/flaneur2020/keyclave/blob/master/docs/design.md">Docs</a>
           <a href="https://github.com/flaneur2020/keyclave/releases">Changelog</a>
         </nav>
@@ -56,27 +55,44 @@
       </p>
 
       <div class="cta-row">
-        <a id="primary-download" class="btn-primary" href="https://github.com/flaneur2020/keyclave/releases/download/v0.4.0/keyclave_0.4.0_darwin_arm64.dmg">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
-          </svg>
-          <span id="primary-download-label">Download for macOS (.dmg)</span>
-        </a>
-        <a class="link-quiet" href="https://github.com/flaneur2020/keyclave">View on GitHub</a>
-      </div>
+        <div class="dl-dropdown" id="dl-dropdown">
+          <a id="primary-download" class="btn-primary dl-main" href="https://github.com/flaneur2020/keyclave/releases/download/v0.4.0/keyclave_0.4.0_darwin_arm64.dmg">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span id="primary-download-label">Download for macOS (.dmg)</span>
+          </a>
+          <button id="dl-toggle" class="btn-primary dl-caret" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Choose release binary">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"/>
+            </svg>
+          </button>
 
-      <div class="dl-meta">
-        <span class="platform-links">
-          <a id="dl-mac-arm" href="https://github.com/flaneur2020/keyclave/releases/download/v0.4.0/keyclave_0.4.0_darwin_arm64.dmg">macOS arm64</a>
-          <span class="sep" aria-hidden="true">·</span>
-          <a id="dl-mac-x64" href="https://github.com/flaneur2020/keyclave/releases/download/v0.4.0/keyclave_0.4.0_darwin_amd64.dmg">macOS Intel</a>
-          <span class="sep" aria-hidden="true">·</span>
-          <a id="dl-lin-x64" href="https://github.com/flaneur2020/keyclave/releases/download/v0.4.0/keyclave_0.4.0_linux_amd64.tar.gz">Linux amd64</a>
-          <span class="sep" aria-hidden="true">·</span>
-          <a id="dl-lin-arm" href="https://github.com/flaneur2020/keyclave/releases/download/v0.4.0/keyclave_0.4.0_linux_arm64.tar.gz">Linux arm64</a>
-          <span class="sep" aria-hidden="true">·</span>
-          <a id="dl-sums" href="https://github.com/flaneur2020/keyclave/releases/download/v0.4.0/checksums.txt">checksums</a>
-        </span>
+          <div id="dl-menu" class="dl-menu" role="menu" hidden>
+            <a id="dl-mac-arm" class="dl-item" role="menuitem" href="https://github.com/flaneur2020/keyclave/releases/download/v0.4.0/keyclave_0.4.0_darwin_arm64.dmg">
+              <span>macOS (Apple Silicon)</span><span class="mono dl-ext">.dmg</span>
+            </a>
+            <a id="dl-mac-x64" class="dl-item" role="menuitem" href="https://github.com/flaneur2020/keyclave/releases/download/v0.4.0/keyclave_0.4.0_darwin_amd64.dmg">
+              <span>macOS (Intel)</span><span class="mono dl-ext">.dmg</span>
+            </a>
+            <a id="dl-lin-x64" class="dl-item" role="menuitem" href="https://github.com/flaneur2020/keyclave/releases/download/v0.4.0/keyclave_0.4.0_linux_amd64.tar.gz">
+              <span>Linux (amd64)</span><span class="mono dl-ext">.tar.gz</span>
+            </a>
+            <a id="dl-lin-arm" class="dl-item" role="menuitem" href="https://github.com/flaneur2020/keyclave/releases/download/v0.4.0/keyclave_0.4.0_linux_arm64.tar.gz">
+              <span>Linux (arm64)</span><span class="mono dl-ext">.tar.gz</span>
+            </a>
+            <div class="dl-sep" role="separator"></div>
+            <a id="dl-sums" class="dl-item dl-item-muted" role="menuitem" href="https://github.com/flaneur2020/keyclave/releases/download/v0.4.0/checksums.txt">
+              <span>SHA-256 checksums</span><span class="mono dl-ext">.txt</span>
+            </a>
+            <a class="dl-item dl-item-muted" role="menuitem" href="https://github.com/flaneur2020/keyclave/releases">
+              <span>All releases</span><span class="mono dl-ext">GitHub</span>
+            </a>
+          </div>
+        </div>
+
+        <a class="link-quiet" href="https://github.com/flaneur2020/keyclave">View on GitHub</a>
+
         <span class="release-spec">
           <span class="dot" aria-hidden="true"></span>
           <span id="version-spec">v0.4.0 · ~13 MB · Local-only · Pure Go</span>
@@ -151,7 +167,7 @@
 
   <footer class="footer">
     <div class="container footer-inner">
-      <span class="mono">Keyclave · Pure Go + egoist/mygo</span>
+      <span class="mono">Keyclave</span>
       <div class="footer-links">
         <a href="https://github.com/flaneur2020/keyclave/blob/master/docs/design.md">Design Doc</a>
         <a href="https://github.com/flaneur2020/keyclave/releases">Releases</a>
