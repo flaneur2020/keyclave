@@ -1,6 +1,6 @@
 (() => {
   const REPO = 'flaneur2020/keyclave';
-  let latestTag = 'v0.3.0';
+  let latestTag = 'v0.4.0';
   let activeShot = 'keys';
   let activeInstall = /Mac/i.test(navigator.platform || navigator.userAgent) ? 'macos' : 'linux';
 
@@ -42,14 +42,14 @@
     const heroLbl = document.getElementById('hero-download-label');
     if (heroDl && heroLbl) {
       heroDl.href = isMac
-        ? `${dlBase}/keyclave_${ver}_darwin_arm64.tar.gz`
+        ? `${dlBase}/keyclave_${ver}_darwin_arm64.dmg`
         : `${dlBase}/keyclave_${ver}_linux_amd64.tar.gz`;
-      heroLbl.textContent = isMac ? `Download for macOS (${latestTag})` : `Download for Linux (${latestTag})`;
+      heroLbl.textContent = isMac ? `Download .dmg (${latestTag})` : `Download for Linux (${latestTag})`;
     }
 
     const snippets = {
       linux: `curl -LO ${dlBase}/keyclave_${ver}_linux_amd64.tar.gz\ntar -xzf keyclave_${ver}_linux_amd64.tar.gz && cd keyclave_${ver}_linux_amd64\n./keyclave`,
-      macos: `curl -LO ${dlBase}/keyclave_${ver}_darwin_arm64.tar.gz\ntar -xzf keyclave_${ver}_darwin_arm64.tar.gz\nmv keyclave_${ver}_darwin_arm64/Keyclave.app /Applications/ && open /Applications/Keyclave.app`
+      macos: `curl -LO ${dlBase}/keyclave_${ver}_darwin_arm64.dmg\nopen keyclave_${ver}_darwin_arm64.dmg`
     };
     if (installPre) installPre.textContent = snippets[activeInstall];
     installTabs.forEach((b) => b.setAttribute('aria-selected', b.dataset.install === activeInstall ? 'true' : 'false'));
