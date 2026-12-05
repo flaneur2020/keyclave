@@ -5,6 +5,12 @@
   const root = document.documentElement;
   const screenshot = document.getElementById('app-screenshot');
 
+  // Detect current OS & architecture
+  const ua = navigator.userAgent || '';
+  const plat = navigator.platform || '';
+  const isMac = /Mac/i.test(plat) || /Macintosh/i.test(ua);
+  let isArm = /arm64|aarch64/i.test(ua) || isMac; // Apple Silicon default on macOS
+
   function applyTheme(theme) {
     root.setAttribute('data-theme', theme);
     const sun = document.getElementById('icon-sun');
@@ -33,10 +39,27 @@
       if (el) el.href = href;
     });
 
-    const label = document.getElementById('dl-trigger-label');
-    if (label) {
-      label.textContent = `Download ${tag}`;
+    // Pick best default binary for current OS + architecture
+    let defaultId = 'dl-lin-x64';
+    let primaryText = 'Download for Linux';
+    if (isMac) {
+      defaultId = isArm ? 'dl-mac-arm' : 'dl-mac-x64';
+      primaryText = 'Download for macOS';
+    } else {
+      defaultId = isArm ? 'dl-lin-arm' : 'dl-lin-x64';
+      primaryText = 'Download for Linux';
     }
+
+    const primary = document.getElementById('dl-primary');
+    const primaryLabel = document.getElementById('dl-primary-label');
+    if (primary && primaryLabel) {
+      primary.href = urls[defaultId];
+      primaryLabel.textContent = primaryText;
+    }
+
+    document.querySelectorAll('.dl-item').forEach((el) => {
+      el.classList.toggle('is-recommended', el.id === defaultId);
+    });
 
     const spec = document.getElementById('version-spec');
     if (spec) {
@@ -44,12 +67,20 @@
     }
   }
 
-  // Highlight recommended platform inside dropdown
-  const isMac = /Mac/i.test(navigator.platform || navigator.userAgent);
-  const recItem = document.querySelector(isMac ? '[data-os="mac"]' : '[data-os="linux"]');
-  if (recItem) recItem.classList.add('is-recommended');
+  // Refine CPU architecture via UA Client Hints where available (Chrome/Edge)
+  if (navigator.userAgentData?.getHighEntropyValues) {
+    navigator.userAgentData.getHighEntropyValues(['architecture']).then((info) => {
+      if (info.architecture === 'x86') {
+        isArm = false;
+        updateDownloads(latestTag);
+      } else if (info.architecture === 'arm') {
+        isArm = true;
+        updateDownloads(latestTag);
+      }
+    }).catch(() => {});
+  }
 
-  // Theme toggle — always defaults to dark mode unless user explicitly chose light.
+  // Theme toggle — defaults to dark mode unless user explicitly chose light.
   document.getElementById('theme-toggle')?.addEventListener('click', () => {
     const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
     localStorage.setItem('keyclave-theme', next);
@@ -59,7 +90,7 @@
   const saved = localStorage.getItem('keyclave-theme');
   applyTheme(saved === 'light' ? 'light' : 'dark');
 
-  // Unified Download dropdown menu
+  // Right-chevron dropdown menu
   const dropdown = document.getElementById('dl-dropdown');
   const trigger = document.getElementById('dl-trigger');
   const menu = document.getElementById('dl-menu');
@@ -72,8 +103,7 @@
 
   trigger?.addEventListener('click', (e) => {
     e.stopPropagation();
-    const isOpen = dropdown.classList.contains('is-open');
-    setMenuOpen(!isOpen);
+    setMenuOpen(!dropdown.classList.contains('is-open'));
   });
 
   menu?.addEventListener('click', (e) => {

@@ -196,41 +196,65 @@ button {
   margin-top: 26px;
 }
 
-/* ChatWise-inspired unified Download button & popover menu */
+/* Seamless split Download button + right chevron platform popover */
 .dl-dropdown {
   position: relative;
   display: inline-block;
 }
 
-.dl-trigger {
-  height: 40px;
-  padding: 0 15px;
+.dl-group {
   display: inline-flex;
-  align-items: center;
-  gap: 8px;
+  align-items: stretch;
+  height: 40px;
   border-radius: 7px;
   border: 1px solid var(--accent-border);
   background: var(--accent);
   color: var(--accent-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+
+.dl-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 15px;
   font-family: var(--display);
   font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.01em;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  transition: background-color 0.14s ease, transform 0.1s ease;
+  color: var(--accent-ink);
+  transition: background-color 0.14s ease;
 }
 
-.dl-trigger:hover {
-  background: var(--accent-hover);
+.dl-primary:hover {
+  background: rgba(0, 0, 0, 0.10);
 }
 
-.dl-trigger:active {
-  transform: translateY(0.5px);
+.dl-caret {
+  width: 34px;
+  padding: 0;
+  border: none;
+  border-left: 1px solid rgba(4, 26, 18, 0.18);
+  background: transparent;
+  color: var(--accent-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease;
+}
+
+[data-theme="light"] .dl-caret {
+  border-left-color: rgba(255, 255, 255, 0.24);
+}
+
+.dl-caret:hover,
+.dl-dropdown.is-open .dl-caret {
+  background: rgba(0, 0, 0, 0.12);
 }
 
 .dl-chevron {
-  margin-left: 2px;
-  opacity: 0.82;
+  opacity: 0.88;
   transition: transform 0.16s ease;
 }
 
