@@ -33,12 +33,9 @@
       if (el) el.href = href;
     });
 
-    const isMac = /Mac/i.test(navigator.platform || navigator.userAgent);
-    const primary = document.getElementById('primary-download');
-    const label = document.getElementById('primary-download-label');
-    if (primary && label) {
-      primary.href = isMac ? urls['dl-mac-arm'] : urls['dl-lin-x64'];
-      label.textContent = isMac ? 'Download for macOS (.dmg)' : 'Download for Linux (.tar.gz)';
+    const label = document.getElementById('dl-trigger-label');
+    if (label) {
+      label.textContent = `Download ${tag}`;
     }
 
     const spec = document.getElementById('version-spec');
@@ -47,7 +44,12 @@
     }
   }
 
-  // Theme toggle — always defaults to dark mode unless user explicitly toggled.
+  // Highlight recommended platform inside dropdown
+  const isMac = /Mac/i.test(navigator.platform || navigator.userAgent);
+  const recItem = document.querySelector(isMac ? '[data-os="mac"]' : '[data-os="linux"]');
+  if (recItem) recItem.classList.add('is-recommended');
+
+  // Theme toggle — always defaults to dark mode unless user explicitly chose light.
   document.getElementById('theme-toggle')?.addEventListener('click', () => {
     const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
     localStorage.setItem('keyclave-theme', next);
@@ -57,20 +59,27 @@
   const saved = localStorage.getItem('keyclave-theme');
   applyTheme(saved === 'light' ? 'light' : 'dark');
 
-  // Download dropdown menu
+  // Unified Download dropdown menu
   const dropdown = document.getElementById('dl-dropdown');
-  const toggleBtn = document.getElementById('dl-toggle');
+  const trigger = document.getElementById('dl-trigger');
   const menu = document.getElementById('dl-menu');
 
   function setMenuOpen(open) {
-    if (!menu || !toggleBtn) return;
-    menu.hidden = !open;
-    toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (!dropdown || !trigger) return;
+    dropdown.classList.toggle('is-open', open);
+    trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
 
-  toggleBtn?.addEventListener('click', (e) => {
+  trigger?.addEventListener('click', (e) => {
     e.stopPropagation();
-    setMenuOpen(menu.hidden);
+    const isOpen = dropdown.classList.contains('is-open');
+    setMenuOpen(!isOpen);
+  });
+
+  menu?.addEventListener('click', (e) => {
+    if (e.target.closest('a')) {
+      setMenuOpen(false);
+    }
   });
 
   document.addEventListener('click', (e) => {
@@ -80,8 +89,9 @@
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && dropdown?.classList.contains('is-open')) {
       setMenuOpen(false);
+      trigger?.focus();
     }
   });
 
