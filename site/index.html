@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Keyclave — Hardware-backed SSH keys with native OS verification</title>
+  <meta name="description" content="Pure-Go desktop SSH key manager and agent for Linux and macOS. Store SSH keys in TPM 2.0, Secure Enclave, or OS keyrings, verify every signature with Polkit or Touch ID, and manage ~/.ssh/config safely.">
+  <meta property="og:title" content="Keyclave — Hardware-backed SSH keys with native OS verification">
+  <meta property="og:description" content="TPM 2.0, Apple Secure Enclave, Polkit/Touch ID signing prompts, and non-destructive ~/.ssh/config management in a pure-Go native desktop app.">
+  <meta property="og:image" content="https://flaneur2020.github.io/keyclave/assets/01-keys-dark.png">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Sticky Top Bar -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        </svg>
+        <span>Keyclave</span>
+        <span class="brand-version" data-version-badge>v0.3.0</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#pipeline">How it works</a>
+        <a href="#platforms">Linux &amp; macOS</a>
+        <a href="#install">Install</a>
+        <a href="#security">Security</a>
+        <a href="https://github.com/flaneur2020/keyclave/blob/master/docs/design.md">Design Doc</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle color theme" title="Toggle light/dark theme">
+          <svg id="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg id="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="display:none">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+        <a class="btn" href="https://github.com/flaneur2020/keyclave">GitHub</a>
+        <a class="btn btn-primary" href="#install">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero + Real Desktop App Preview -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-top">
+          <div class="hero-copy">
+            <div class="hero-eyebrow">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span>Linux &amp; macOS · Pure Go (CGO_ENABLED=0) · Native GPU UI via egoist/mygo</span>
+            </div>
+            <h1>Hardware-backed SSH keys, verified by your OS.</h1>
+            <p class="hero-desc">
+              Keyclave stores SSH private keys in your machine's TPM 2.0, Apple Secure Enclave, or OS keyring,
+              prompts for native Polkit or Touch ID verification on every sign, and manages
+              <span class="inline-code">~/.ssh/config</span> non-destructively via <span class="inline-code">Include</span> directives.
+            </p>
+            <div class="hero-cta">
+              <a id="hero-download" class="btn btn-primary" href="https://github.com/flaneur2020/keyclave/releases/latest">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+                </svg>
+                <span id="hero-download-label">Download Latest Release</span>
+              </a>
+              <a class="btn" href="https://github.com/flaneur2020/keyclave/releases">All Releases &amp; Checksums</a>
+              <a class="btn" href="https://github.com/flaneur2020/keyclave/blob/master/docs/design.md">Read Design Doc</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-strip">
+          <div class="spec-cell">
+            <div class="spec-label">Hardware silicon</div>
+            <div class="spec-value">TPM 2.0 · Secure Enclave</div>
+          </div>
+          <div class="spec-cell">
+            <div class="spec-label">Identity prompt</div>
+            <div class="spec-value">Polkit / fprintd · Touch ID</div>
+          </div>
+          <div class="spec-cell">
+            <div class="spec-label">Agent protocol</div>
+            <div class="spec-value">OpenSSH ExtendedAgent</div>
+          </div>
+          <div class="spec-cell">
+            <div class="spec-label">Binary footprint</div>
+            <div class="spec-value">~13 MB · Zero WebView</div>
+          </div>
+        </div>
+
+        <!-- Interactive Real App Screenshots -->
+        <div class="showcase" aria-label="Application screenshots">
+          <div class="showcase-bar">
+            <div class="showcase-tabs" role="tablist" aria-label="Keyclave screens">
+              <button class="showcase-tab" role="tab" type="button" data-shot="keys" aria-selected="true">Keys Vault</button>
+              <button class="showcase-tab" role="tab" type="button" data-shot="perm" aria-selected="false">Permission Fix</button>
+              <button class="showcase-tab" role="tab" type="button" data-shot="config" aria-selected="false">~/.ssh/config</button>
+              <button class="showcase-tab" role="tab" type="button" data-shot="verify" aria-selected="false">Verify Prompt</button>
+              <button class="showcase-tab" role="tab" type="button" data-shot="light" aria-selected="false">Light Theme</button>
+            </div>
+            <div id="showcase-caption" class="showcase-caption">Master-detail vault · TPM/Enclave &amp; local ~/.ssh keys · ssh-agent toggle</div>
+          </div>
+          <div class="showcase-stage">
+            <img id="showcase-img" src="assets/01-keys-dark.png" alt="Keyclave master-detail SSH keys vault in dark mode" width="1080" height="680">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- How It Works -->
+    <section id="pipeline" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>How a signature works</h2>
+          <p>Zero plaintext keys on disk for vault identities; every sign is verified and audited.</p>
+        </div>
+
+        <div class="grid-3">
+          <div class="grid-3-item">
+            <div class="step-num">01 / STORAGE</div>
+            <h3>Hardware &amp; OS keyring backends</h3>
+            <p>
+              Generates non-exportable ECDSA P-256 and RSA-2048 keys inside Linux TPM 2.0
+              (<span class="inline-code">/dev/tpmrm0</span>, standard <span class="inline-code">TSS2 PRIVATE KEY</span>)
+              or Apple Secure Enclave. Supports TPM-sealed Ed25519, Secret Service (GNOME Keyring, KWallet, KeePassXC),
+              and macOS Data Protection Keychain.
+            </p>
+          </div>
+          <div class="grid-3-item">
+            <div class="step-num">02 / VERIFICATION</div>
+            <h3>Native OS identity popups</h3>
+            <p>
+              Inspects connecting process credentials (<span class="inline-code">SO_PEERCRED</span> /
+              <span class="inline-code">LOCAL_PEERPID</span>), SSH usernames, Git <span class="inline-code">SSHSIG</span>
+              commits, and <span class="inline-code">session-bind@openssh.com</span> forwarding before triggering
+              Polkit/PAM/<span class="inline-code">fprintd</span> on Linux or Touch ID / Apple Watch on macOS.
+            </p>
+          </div>
+          <div class="grid-3-item">
+            <div class="step-num">03 / SSH CONFIG</div>
+            <h3>Non-destructive ~/.ssh/config</h3>
+            <p>
+              Exports public keys only to <span class="inline-code">~/.ssh/keyclave/keys/*.pub</span> and writes
+              sentinel-bounded <span class="inline-code">Include</span> blocks with
+              <span class="inline-code">IdentitiesOnly yes</span>. Validates every change via
+              <span class="inline-code">ssh -F &lt;tmp&gt; -G localhost</span> and writes timestamped backups first.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Platform Matrix -->
+    <section id="platforms" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>Linux &amp; macOS parity</h2>
+          <p>Single pure-Go codebase (<span class="inline-code">CGO_ENABLED=0</span>) with OS-native security primitives.</p>
+        </div>
+
+        <div class="table-wrap">
+          <table class="matrix">
+            <thead>
+              <tr>
+                <th>Subsystem</th>
+                <th>Linux</th>
+                <th>macOS</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Hardware keystore</td>
+                <td><span class="mono">/dev/tpmrm0</span> via <span class="mono">google/go-tpm</span> + <span class="mono">TSS2 PRIVATE KEY</span> (ECDSA P-256, RSA-2048, sealed Ed25519)</td>
+                <td>Apple Secure Enclave via <span class="mono">Security.framework</span> (<span class="mono">purego</span>, ECDSA P-256)</td>
+              </tr>
+              <tr>
+                <td>OS keyring</td>
+                <td>FreeDesktop Secret Service D-Bus (<span class="mono">org.freedesktop.secrets</span>: GNOME Keyring, KWallet, KeePassXC)</td>
+                <td>Data Protection Keychain with <span class="mono">SecAccessControl</span> (automatic Login Keychain fallback on unsigned dev builds)</td>
+              </tr>
+              <tr>
+                <td>Identity popup</td>
+                <td>Polkit <span class="mono">CheckAuthorization</span> (PAM / <span class="mono">fprintd</span> / <span class="mono">pam_u2f</span>), fallback to direct <span class="mono">fprintd</span>, in-app modal, or <span class="mono">pinentry</span></td>
+                <td><span class="mono">LocalAuthentication</span> (<span class="mono">LAContext</span> — Touch ID, Apple Watch, or macOS login password)</td>
+              </tr>
+              <tr>
+                <td>Caller inspection</td>
+                <td><span class="mono">SO_PEERCRED</span> + <span class="mono">/proc/&lt;pid&gt;/{exe,cmdline}</span> parent chain walk</td>
+                <td><span class="mono">LOCAL_PEERCRED</span> / <span class="mono">LOCAL_PEERPID</span> + <span class="mono">proc_pidpath</span></td>
+              </tr>
+              <tr>
+                <td>Auto-lock on sleep</td>
+                <td>D-Bus <span class="mono">systemd-logind</span> (<span class="mono">PrepareForSleep</span>, <span class="mono">Lock</span>), <span class="mono">ScreenSaver</span> &amp; <span class="mono">mygo.Power</span></td>
+                <td><span class="mono">mygo.Power</span> (<span class="mono">OnLockScreen</span> &amp; <span class="mono">OnSuspend</span>)</td>
+              </tr>
+              <tr>
+                <td>Agent socket</td>
+                <td><span class="mono">$XDG_RUNTIME_DIR/keyclave/agent.sock</span> (<span class="mono">0600</span>)</td>
+                <td><span class="mono">~/.keyclave/agent.sock</span> (<span class="mono">0600</span>, under 104-byte <span class="mono">sun_path</span> limit)</td>
+              </tr>
+              <tr>
+                <td>Daemon / Tray mode</td>
+                <td>Tray app with embedded agent, or headless <span class="mono">keyclave agent</span> via <span class="mono">systemd --user</span></td>
+                <td>Menu-bar accessory <span class="mono">Keyclave.app</span> (<span class="mono">LSUIElement</span>) with embedded agent</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Install & ~/.ssh/config Split -->
+    <section id="install" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>Install &amp; automatic SSH config</h2>
+          <p>Download prebuilt static binaries or build from source in seconds.</p>
+        </div>
+
+        <div class="split-2">
+          <!-- Install Panel -->
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-tabs" role="tablist" aria-label="Installation method">
+                <button class="panel-tab" role="tab" type="button" data-install="linux" aria-selected="true">Linux</button>
+                <button class="panel-tab" role="tab" type="button" data-install="macos" aria-selected="false">macOS</button>
+                <button class="panel-tab" role="tab" type="button" data-install="source" aria-selected="false">From Source</button>
+              </div>
+              <button class="copy-btn" type="button" data-copy-target="install-code">Copy</button>
+            </div>
+            <pre id="install-code" class="code-block"></pre>
+            <div class="download-grid">
+              <a id="dl-linux-amd64" class="dl-link" href="https://github.com/flaneur2020/keyclave/releases/latest">
+                <span>Linux</span><span class="dl-arch">amd64 .tar.gz</span>
+              </a>
+              <a id="dl-linux-arm64" class="dl-link" href="https://github.com/flaneur2020/keyclave/releases/latest">
+                <span>Linux</span><span class="dl-arch">arm64 .tar.gz</span>
+              </a>
+              <a id="dl-darwin-arm64" class="dl-link" href="https://github.com/flaneur2020/keyclave/releases/latest">
+                <span>macOS (.app)</span><span class="dl-arch">arm64 .tar.gz</span>
+              </a>
+              <a id="dl-darwin-amd64" class="dl-link" href="https://github.com/flaneur2020/keyclave/releases/latest">
+                <span>macOS (.app)</span><span class="dl-arch">amd64 .tar.gz</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Managed ~/.ssh/config Preview Panel -->
+          <div class="panel">
+            <div class="panel-head">
+              <span class="mono">~/.ssh/config + ~/.ssh/keyclave/hosts.conf</span>
+              <button class="copy-btn" type="button" data-copy-target="sshcfg-code">Copy</button>
+            </div>
+            <pre id="sshcfg-code" class="code-block"><span class="c-comment"># ~/.ssh/config — your existing blocks stay untouched</span>
+<span class="c-comment"># &gt;&gt;&gt; keyclave managed hosts (do not edit) &gt;&gt;&gt;</span>
+<span class="c-key">Include</span> ~/.ssh/keyclave/hosts.conf
+<span class="c-comment"># &lt;&lt;&lt; keyclave managed hosts &lt;&lt;&lt;</span>
+
+<span class="c-comment"># ... your existing Host blocks remain here ...</span>
+
+<span class="c-comment"># &gt;&gt;&gt; keyclave managed default agent (do not edit) &gt;&gt;&gt;</span>
+<span class="c-key">Host</span> *
+    <span class="c-key">Include</span> ~/.ssh/keyclave/default.conf
+<span class="c-comment"># &lt;&lt;&lt; keyclave managed default agent &lt;&lt;&lt;</span>
+
+<span class="c-comment"># -----------------------------------------------</span>
+<span class="c-comment"># ~/.ssh/keyclave/hosts.conf (auto-generated)</span>
+<span class="c-key">Host</span> github.com
+    <span class="c-key">HostName</span> ssh.github.com
+    <span class="c-key">User</span> git
+    <span class="c-key">Port</span> 443
+    <span class="c-key">IdentityAgent</span> /run/user/1000/keyclave/agent.sock
+    <span class="c-key">IdentityFile</span> ~/.ssh/keyclave/keys/work-github.pub
+    <span class="c-key">IdentitiesOnly</span> yes</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Security Invariants -->
+    <section id="security" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>Security invariants</h2>
+          <p>Enforced at the OS, agent protocol, memory, and filesystem boundaries.</p>
+        </div>
+
+        <div class="grid-2">
+          <div class="inv-item">
+            <div class="inv-title">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span>Private keys never reach the UI layer</span>
+            </div>
+            <p>
+              Hardware keys never leave TPM 2.0 or Secure Enclave silicon. Keyring and TPM-sealed keys are unsealed into
+              <span class="inline-code">mlock()</span> memory only for a single signature call and immediately wiped,
+              with core dumps disabled (<span class="inline-code">PR_SET_DUMPABLE=0</span> / <span class="inline-code">RLIMIT_CORE=0</span>).
+            </p>
+          </div>
+          <div class="inv-item">
+            <div class="inv-title">
+              <span class="status-dot" style="background:var(--danger)" aria-hidden="true"></span>
+              <span>Forwarded agents always require confirmation</span>
+            </div>
+            <p>
+              Implements <span class="inline-code">session-bind@openssh.com</span>. Any signing request coming over a
+              forwarded SSH agent bypasses TTL/session caches and triggers an explicit warning prompt.
+            </p>
+          </div>
+          <div class="inv-item">
+            <div class="inv-title">
+              <span class="status-dot" style="background:var(--warning)" aria-hidden="true"></span>
+              <span>Peer UID &amp; permission enforcement</span>
+            </div>
+            <p>
+              Both <span class="inline-code">agent.sock</span> and <span class="inline-code">control.sock</span> live in
+              <span class="inline-code">0700</span> directories with <span class="inline-code">0600</span> mode and verify
+              peer UID == current user on every accepted connection. Local <span class="inline-code">~/.ssh</span> keys
+              with loose permissions can be fixed to <span class="inline-code">0600</span> in one click.
+            </p>
+          </div>
+          <div class="inv-item">
+            <div class="inv-title">
+              <span class="status-dot" style="background:var(--accent)" aria-hidden="true"></span>
+              <span>Atomic config writes &amp; symlink refusal</span>
+            </div>
+            <p>
+              All <span class="inline-code">~/.ssh/config</span> updates refuse symlinks, create timestamped backups,
+              validate syntax with <span class="inline-code">ssh -F &lt;tmp&gt; -G localhost</span>, and commit via
+              <span class="inline-code">fsync</span> + atomic <span class="inline-code">rename</span>.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="mono">Keyclave · Pure Go + github.com/egoist/mygo</div>
+      <div class="footer-links">
+        <a href="https://github.com/flaneur2020/keyclave">Repository</a>
+        <a href="https://github.com/flaneur2020/keyclave/releases">Releases</a>
+        <a href="https://github.com/flaneur2020/keyclave/blob/master/docs/design.md">Design Document</a>
+        <a href="https://github.com/flaneur2020/keyclave/issues">Issues</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
