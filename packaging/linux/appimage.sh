@@ -149,6 +149,17 @@ install -Dm644 "$root/packaging/linux/keyclave.service" "$docs/keyclave.service"
 install -Dm644 "$root/README.md" "$docs/README.md"
 
 ensure_appimagetool
+
+# appimagetool shells out to desktop-file-validate, which the pinned bundle
+# carries next to itself: put that directory on PATH so a bare runner needs no
+# desktop-file-utils installed.
+PATH=$(dirname -- "$APPIMAGETOOL"):$PATH
+export PATH
+if ! command -v desktop-file-validate >/dev/null 2>&1; then
+	echo "appimage: desktop-file-validate is missing; install desktop-file-utils, or set APPIMAGETOOL to the appimagetool bundle" >&2
+	exit 1
+fi
+
 ensure_runtime
 
 mkdir -p "$(dirname -- "$out")"
