@@ -169,6 +169,11 @@ jobs:
     needs: [meta, build-linux, build-macos]
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Download all release artifacts
         uses: actions/download-artifact@v4
         with:
@@ -182,12 +187,44 @@ jobs:
           ls -lh
           cat checksums.txt
 
+      - name: Generate release changelog
+        env:
+          TAG: ${{ needs.meta.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TARGET_REF="${TAG}"
+          if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            TARGET_REF="HEAD"
+          fi
+          PREV_TAG=$(git describe --tags --abbrev=0 --match 'v*' "${TARGET_REF}^" 2>/dev/null || true)
+
+          {
+            echo "## Changelog"
+            echo ""
+            if [ -n "${PREV_TAG}" ]; then
+              COMMITS=$(git log --no-merges --format='- %s (%h)' "${PREV_TAG}..${TARGET_REF}")
+            else
+              COMMITS=$(git log --no-merges --format='- %s (%h)' "${TARGET_REF}")
+            fi
+            if [ -n "${COMMITS}" ]; then
+              echo "${COMMITS}"
+            else
+              echo "- Maintenance release."
+            fi
+            if [ -n "${PREV_TAG}" ]; then
+              echo ""
+              echo "**Full Changelog**: https://github.com/${REPO}/compare/${PREV_TAG}...${TAG}"
+            fi
+          } > release/NOTES.md
+          cat release/NOTES.md
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.meta.outputs.tag }}
           name: Keyclave ${{ needs.meta.outputs.tag }}
-          generate_release_notes: true
+          body_path: release/NOTES.md
           files: |
             release/*.tar.gz
             release/*.dmg
