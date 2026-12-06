@@ -1,6 +1,6 @@
 (() => {
   const REPO = 'flaneur2020/keyclave';
-  let latestTag = 'v0.4.1';
+  let latestTag = 'v0.5.0';
 
   const root = document.documentElement;
   const screenshot = document.getElementById('app-screenshot');

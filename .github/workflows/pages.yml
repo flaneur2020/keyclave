@@ -7,6 +7,11 @@ on:
       - 'site/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to stamp into site links (defaults to latest release)'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -15,7 +20,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -26,6 +31,40 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Stamp latest release version into site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG}"
+          if [ -z "${TAG}" ]; then
+            TAG=$(gh release list --repo "${GITHUB_REPOSITORY}" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
+          fi
+          if [ -z "${TAG}" ]; then
+            TAG=$(git tag --list 'v*' --sort=-v:refname | head -n 1 || true)
+          fi
+          if [ -z "${TAG}" ]; then
+            echo "No release tag found; keeping committed site version."
+            exit 0
+          fi
+
+          VER="${TAG#v}"
+          echo "Stamping site with release ${TAG} (${VER})"
+          sed -i -E \
+            -e "s|(releases/download/)v[^/]+(/keyclave_)[^_]+|\1${TAG}\2${VER}|g" \
+            -e "s|(releases/download/)v[^/]+(/checksums\.txt)|\1${TAG}\2|g" \
+            -e "s|(<span id=\"version-spec\">)v[^ <]+|\1${TAG}|g" \
+            site/index.html
+          sed -i -E \
+            -e "s|(let latestTag = ')v[^']+(';)|\1${TAG}\2|g" \
+            site/app.js
+
+          grep -q "${TAG}" site/index.html
+          grep -q "${TAG}" site/app.js
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

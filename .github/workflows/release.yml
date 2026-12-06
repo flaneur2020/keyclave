@@ -230,3 +230,17 @@ jobs:
             release/*.dmg
             release/*.AppImage
             release/checksums.txt
+
+  deploy-site:
+    needs: [meta, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Trigger GitHub Pages deployment for latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          gh workflow run pages.yml --repo "${GITHUB_REPOSITORY}" --ref master -f tag="${TAG}"
