@@ -30,8 +30,8 @@
     const urls = {
       'dl-mac-arm': `${base}/keyclave_${ver}_darwin_arm64.dmg`,
       'dl-mac-x64': `${base}/keyclave_${ver}_darwin_amd64.dmg`,
-      'dl-lin-x64': `${base}/keyclave_${ver}_linux_amd64.tar.gz`,
-      'dl-lin-arm': `${base}/keyclave_${ver}_linux_arm64.tar.gz`,
+      'dl-lin-x64': `${base}/keyclave_${ver}_linux_amd64.AppImage`,
+      'dl-lin-arm': `${base}/keyclave_${ver}_linux_arm64.AppImage`,
       'dl-sums': `${base}/checksums.txt`
     };
     Object.entries(urls).forEach(([id, href]) => {
@@ -63,7 +63,7 @@
 
     const spec = document.getElementById('version-spec');
     if (spec) {
-      spec.textContent = `${tag} · ~13 MB · Local-only · Pure Go`;
+      spec.textContent = `${tag} · ~6 MB · Local-only · Pure Go`;
     }
   }
 
