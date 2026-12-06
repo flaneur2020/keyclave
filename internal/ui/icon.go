@@ -13,8 +13,9 @@ var (
 	iconPNG  []byte
 )
 
-// TrayIconPNG returns a crisp 32x32 monochrome PNG shield-with-key icon suitable
-// as a template icon on macOS menu bars and Linux system trays.
+// TrayIconPNG returns a crisp 32x32 monochrome PNG shield-with-key icon, the
+// template icon of the macOS menu bar, which tints it to match the bar it
+// sits in.
 func TrayIconPNG() []byte {
 	iconOnce.Do(func() {
 		const size = 32
@@ -74,4 +75,24 @@ func TrayIconPNG() []byte {
 		iconPNG = buf.Bytes()
 	})
 	return iconPNG
+}
+
+var (
+	panelIconOnce sync.Once
+	panelIconPNG  []byte
+)
+
+// PanelIconPNG returns the 32x32 PNG of the status/tray icon on Linux panels.
+//
+// It is the app icon rather than TrayIconPNG's black glyph because nothing
+// tints a tray pixmap on Linux: GNOME's top bar draws it as given, and mygo
+// only whitens a template icon when the desktop's portal reports a dark color
+// scheme, which leaves a black icon on a dark bar whenever the portal reports
+// light (or is not answering yet at startup). An icon with its own background
+// and a light glyph reads on light and dark panels alike.
+func PanelIconPNG() []byte {
+	panelIconOnce.Do(func() {
+		panelIconPNG = encodePNG(appIcon(32))
+	})
+	return panelIconPNG
 }

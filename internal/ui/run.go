@@ -214,11 +214,17 @@ func RunDesktop() error {
 			}
 		})
 
-		// Create tray / menu bar icon.
+		// Create tray / menu bar icon. Linux panels do not tint tray pixmaps,
+		// so they get the app icon, which carries its own background, instead
+		// of the black template glyph macOS tints to match the menu bar.
+		trayIcon, trayIsTemplate := TrayIconPNG(), true
+		if runtime.GOOS == "linux" {
+			trayIcon, trayIsTemplate = PanelIconPNG(), false
+		}
 		if t, err := mygo.NewTray(mygo.TrayOptions{
 			ID:             "io.keyclave.tray",
-			Icon:           TrayIconPNG(),
-			IconIsTemplate: true,
+			Icon:           trayIcon,
+			IconIsTemplate: trayIsTemplate,
 			ToolTip:        "Keyclave — Hardware SSH Key Manager",
 		}); err == nil {
 			mu.Lock()
