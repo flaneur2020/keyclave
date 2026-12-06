@@ -1,6 +1,7 @@
 dist/
 release/
 stage/
+build/
 *.sock
 .DS_Store
 coverage.out

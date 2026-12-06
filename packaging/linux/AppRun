@@ -1,0 +1,10 @@
+#!/bin/sh
+# Entry point of the Keyclave AppImage: runs the app binary in usr/bin.
+#
+# The binary's name here makes GTK name the window class and the Wayland app
+# id "keyclave", which the desktop entry next to this script names
+# (StartupWMClass, and its own file name), so desktops group the window with
+# the entry and show its icon.
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec "$here/usr/bin/keyclave" "$@"

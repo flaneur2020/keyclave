@@ -60,21 +60,54 @@ jobs:
           mkdir -p release
 
           for ARCH in amd64 arm64; do
-            STAGE="stage/keyclave_${VERSION}_linux_${ARCH}"
+            NAME="keyclave_${VERSION}_linux_${ARCH}"
+            STAGE="stage/${NAME}"
             mkdir -p "${STAGE}/packaging/linux"
+
             CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" \
               go build -trimpath -ldflags "${LDFLAGS}" -o "${STAGE}/keyclave" ./cmd/keyclave
+
             cp README.md "${STAGE}/"
-            cp packaging/linux/* "${STAGE}/packaging/linux/"
-            tar -C stage -czf "release/keyclave_${VERSION}_linux_${ARCH}.tar.gz" "keyclave_${VERSION}_linux_${ARCH}"
+            # Desktop entry, Polkit policy, udev rule, and the PNG sizes of the
+            # app icon that the hicolor icon theme (and the taskbar) look up.
+            cp packaging/linux/*.desktop packaging/linux/*.service \
+               packaging/linux/*.policy packaging/linux/*.rules \
+               "${STAGE}/packaging/linux/"
+            cp -R packaging/linux/icons "${STAGE}/packaging/linux/icons"
+            install -m755 packaging/linux/install.sh "${STAGE}/install.sh"
+
+            tar -C stage -czf "release/${NAME}.tar.gz" "${NAME}"
+
+            # Single-file install: the same binary, desktop entry and icons
+            # inside one .AppImage (see packaging/linux/appimage.sh).
+            sh packaging/linux/appimage.sh "${ARCH}" "${VERSION}" \
+              "${STAGE}/keyclave" "release/${NAME}.AppImage"
           done
           ls -lh release/
+
+          # The icon must be inside what we ship, or the desktop entry named
+          # Icon=keyclave resolves to nothing on the user's machine.
+          tar -tzf "release/keyclave_${VERSION}_linux_amd64.tar.gz" > /tmp/archive.txt
+          grep -q 'packaging/linux/icons/keyclave-256x256.png' /tmp/archive.txt
+
+          # The amd64 image runs on this host: check the desktop entry and icon
+          # it carries, and that the app starts out of it.
+          EXTRACT=$(mktemp -d)
+          ( cd "${EXTRACT}" && "${GITHUB_WORKSPACE}/release/keyclave_${VERSION}_linux_amd64.AppImage" --appimage-extract >/dev/null )
+          test -f "${EXTRACT}/squashfs-root/keyclave.png"
+          test -f "${EXTRACT}/squashfs-root/usr/share/icons/hicolor/256x256/apps/keyclave.png"
+          grep -q '^Icon=keyclave' "${EXTRACT}/squashfs-root/keyclave.desktop"
+          grep -q '^StartupWMClass=keyclave' "${EXTRACT}/squashfs-root/keyclave.desktop"
+          rm -rf "${EXTRACT}"
+          APPIMAGE_EXTRACT_AND_RUN=1 "release/keyclave_${VERSION}_linux_amd64.AppImage" version
 
       - name: Upload Linux release artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-linux
-          path: release/*.tar.gz
+          path: |
+            release/*.tar.gz
+            release/*.AppImage
 
   build-macos:
     needs: meta
@@ -145,7 +178,7 @@ jobs:
       - name: Generate SHA-256 checksums
         run: |
           cd release
-          sha256sum *.tar.gz *.dmg > checksums.txt
+          sha256sum *.tar.gz *.dmg *.AppImage > checksums.txt
           ls -lh
           cat checksums.txt
 
@@ -158,4 +191,5 @@ jobs:
           files: |
             release/*.tar.gz
             release/*.dmg
+            release/*.AppImage
             release/checksums.txt

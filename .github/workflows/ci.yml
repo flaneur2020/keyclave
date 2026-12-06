@@ -26,5 +26,17 @@ jobs:
       - name: Cross-platform go vet (Linux & macOS)
         run: make vet
 
+      - name: Check the committed app icons are up to date
+        run: |
+          go run ./tools/icon
+          git diff --exit-code packaging/linux/icons
+
+      - name: Build & smoke-test the Linux AppImage
+        run: |
+          make appimage
+          for appimage in dist/*.AppImage; do
+            APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" version
+          done
+
       - name: Cross-compile all targets (CGO_ENABLED=0)
         run: make build-all

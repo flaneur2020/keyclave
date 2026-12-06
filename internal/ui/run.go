@@ -244,6 +244,11 @@ func RunDesktop() error {
 		}
 
 		w := mygo.NewWindow(winOpts)
+		if runtime.GOOS == "linux" {
+			// Title bar, taskbar and alt-tab icon, even when the binary is
+			// started from a shell instead of the desktop entry.
+			_ = w.SetIcon(AppIconPNG())
+		}
 		w.OnClose(func(e *mygo.CloseEvent) {
 			mu.Lock()
 			q := quitting

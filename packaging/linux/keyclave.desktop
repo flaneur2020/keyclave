@@ -4,8 +4,11 @@ Name=Keyclave
 GenericName=SSH Key Manager
 Comment=Manage TPM and Keyring SSH private keys with OS identity verification
 Exec=keyclave
-Icon=dialog-password
+Icon=keyclave
 Terminal=false
 Categories=Utility;Security;Development;
 Keywords=ssh;tpm;keyring;keys;agent;git;
 StartupNotify=true
+# GTK names the window class and Wayland app id after the executable, so the
+# desktop environment groups windows of this entry and shows its icon.
+StartupWMClass=keyclave

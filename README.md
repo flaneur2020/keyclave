@@ -44,17 +44,33 @@ make build-all
 # Run tests and cross-platform go vet
 make test
 make vet
+
+# Re-render the app icon PNGs after editing internal/ui/appicon.svg
+make icons
+
+# Single-file Linux build (AppImage) for this machine's architecture
+make appimage
 ```
+
+`make appimage` downloads the pinned `appimagetool` and AppImage runtime
+(`packaging/linux/appimage.sh` holds the versions and SHA-256 sums) into
+`~/.cache/keyclave/appimage` on first use; set `APPIMAGETOOL` and
+`APPIMAGE_RUNTIME` to build offline, or `APPIMAGE_GOARCH=arm64` to cross-build.
 
 ---
 
 ## Quick Start
 
 ### Linux
-1. Install the binary, desktop entry, and optional `systemd --user` service:
+1. Install the binary, desktop entry, app icon (hicolor theme), and optional `systemd --user` service:
    ```bash
    make install-linux
    ```
+   From a [release](https://github.com/flaneur2020/keyclave/releases) instead you can take either build:
+   - `.AppImage` — one executable file that already holds the binary, the desktop entry and the icon (plus the Polkit policy, udev rule and systemd unit under `/usr/share/keyclave` inside it for a system-wide install). Run it with `chmod +x` + `./keyclave_<version>_linux_<arch>.AppImage`; desktop-integration tools such as Gear Lever install the entry and icon so launchers and the taskbar show them. Without FUSE, run it with `APPIMAGE_EXTRACT_AND_RUN=1`.
+   - `.tar.gz` — unpack it and run the bundled `./install.sh`, which installs the same files under `~/.local`.
+
+   Both need GTK 3 and WebKitGTK 4.1 from the system; neither bundles them. The desktop entry (`Icon=keyclave`, `StartupWMClass=keyclave`) plus the installed icon is what makes launchers, taskbars and alt-tab show the Keyclave icon.
 2. Enable native Polkit authentication popups and non-root `/dev/tpmrm0` access:
    ```bash
    sudo make install-polkit
