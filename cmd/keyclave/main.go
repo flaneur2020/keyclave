@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/flaneur2020/keyclave/internal/app"
+	"github.com/flaneur2020/keyclave/internal/autostart"
 	"github.com/flaneur2020/keyclave/internal/config"
 	"github.com/flaneur2020/keyclave/internal/ipc"
 	"github.com/flaneur2020/keyclave/internal/keystore"
@@ -21,7 +22,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		if err := ui.RunDesktop(); err != nil {
+		if err := ui.RunDesktop(ui.DesktopOptions{}); err != nil {
 			fatal(err)
 		}
 		return
@@ -31,8 +32,18 @@ func main() {
 	args := os.Args[2:]
 
 	switch cmd {
+	case autostart.LaunchArg:
+		if err := ui.RunDesktop(ui.DesktopOptions{StartHidden: true}); err != nil {
+			fatal(err)
+		}
 	case "gui":
-		if err := ui.RunDesktop(); err != nil {
+		startHidden := false
+		for _, a := range args {
+			if a == autostart.LaunchArg {
+				startHidden = true
+			}
+		}
+		if err := ui.RunDesktop(ui.DesktopOptions{StartHidden: startHidden}); err != nil {
 			fatal(err)
 		}
 	case "agent":

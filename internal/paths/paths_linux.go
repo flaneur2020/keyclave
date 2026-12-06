@@ -53,5 +53,6 @@ func defaultForHome(home string) *Paths {
 		KeyIndexFile:      filepath.Join(dataDir, "keys", "index.json"),
 		HostsFile:         filepath.Join(configDir, "hosts.json"),
 		AuditLogFile:      filepath.Join(stateDir, "audit.jsonl"),
+		AutostartFile:     filepath.Join(configBase, "autostart", "keyclave.desktop"),
 	}
 }

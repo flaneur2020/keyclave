@@ -25,7 +25,7 @@ type AppUI struct {
 	modal *ModalVerifier
 
 	// Navigation & appearance
-	activeTab string // "keys", "config", "activity", "health"
+	activeTab string // "keys", "config", "activity", "preferences"
 	darkMode  bool
 	themeInit bool
 
@@ -259,8 +259,8 @@ func (u *AppUI) View(c *ui.Context) {
 					u.viewSSHConfig(c, p)
 				case "activity":
 					u.viewActivity(c, p)
-				case "health":
-					u.viewHealth(c, p)
+				case "preferences":
+					u.viewPreferences(c, p)
 				default:
 					u.viewKeysSplit(c, p)
 				}
@@ -320,7 +320,7 @@ func (u *AppUI) renderTopStatusBar(c *ui.Context, p palette) {
 				u.topTab(c, p, "keys", "Keys")
 				u.topTab(c, p, "config", "SSH Config")
 				u.topTab(c, p, "activity", "Activity")
-				u.topTab(c, p, "health", "Health")
+				u.topTab(c, p, "preferences", "Preferences")
 			})
 
 			ui.Spacer(c)
@@ -394,6 +394,7 @@ func (u *AppUI) renderTopStatusBar(c *ui.Context, p palette) {
 				iconButton(c, p, "topbar-refresh", iconRefresh, "Refresh keys, agent & ~/.ssh/config", p.TextMuted, func() {
 					u.RefreshDoctor()
 					u.rawConfigLoaded = false
+					u.settingsLoaded = false
 					c.Toast("Refreshed")
 				})
 			})
@@ -421,6 +422,9 @@ func (u *AppUI) topTab(c *ui.Context, p palette, id, label string) {
 		u.activeTab = id
 		if id == "config" && !u.rawConfigLoaded {
 			u.loadRawConfig()
+		}
+		if id == "preferences" {
+			u.settingsLoaded = false
 		}
 	}
 	btn.Children(func() {
@@ -1363,10 +1367,11 @@ func (u *AppUI) viewActivity(c *ui.Context, p palette) {
 	})
 }
 
-// --- TAB 4: HEALTH & PREFERENCES ---
+// --- TAB 4: PREFERENCES & DIAGNOSTICS ---
 
-func (u *AppUI) viewHealth(c *ui.Context, p palette) {
+func (u *AppUI) viewPreferences(c *ui.Context, p palette) {
 	if !u.settingsLoaded {
+		u.svc.RefreshAutostartState()
 		u.cfgDraft = u.svc.Config()
 		u.timeoutDraft = strconv.Itoa(u.cfgDraft.PromptTimeoutSeconds)
 		u.settingsLoaded = true
@@ -1374,8 +1379,45 @@ func (u *AppUI) viewHealth(c *ui.Context, p palette) {
 
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(16, 22).Gap(14).Children(func() {
+			// Preferences
+			ui.Column(c).FillWidth().Gap(10).Children(func() {
+				ui.Text(c, "Preferences").FontSize(15).FontWeight(600).TextColor(p.Text)
+				u.prefSwitchRow(c, p, "Launch at login", "Automatically start Keyclave in the background when you log in", &u.cfgDraft.OpenAtLogin)
+				u.prefSwitchRow(c, p, "Lock cached approvals on screen lock", "Purge TTL and session grants immediately when the screen locks", &u.cfgDraft.LockOnScreenLock)
+				u.prefSwitchRow(c, p, "Lock cached approvals on sleep", "Purge cached grants before system suspend", &u.cfgDraft.LockOnSleep)
+				u.prefSwitchRow(c, p, "Notify on cached / background signings", "Send a silent OS notification when a cached key signs", &u.cfgDraft.NotifyOnSign)
+				u.prefSwitchRow(c, p, "Notify on denied or timed-out signings", "Alert whenever a signing request is blocked", &u.cfgDraft.NotifyOnDenied)
+				u.prefSwitchRow(c, p, "Allow ephemeral ssh-add keys in memory", "Disabled by default so all keys remain hardware or keyring backed", &u.cfgDraft.AllowEphemeralSSHAdd)
+
+				ui.Row(c).FillWidth().Padding(4, 0).AlignItems(ui.Center).Gap(10).Children(func() {
+					ui.Column(c).Gap(2).Grow(1).Children(func() {
+						ui.Text(c, "Verification timeout (seconds)").FontSize(12.5).FontWeight(500).TextColor(p.Text)
+						ui.Text(c, "Deny signing requests left unanswered after this interval (5–300s)").FontSize(11.5).TextColor(p.TextMuted)
+					})
+					ui.TextInput(c, &u.timeoutDraft).Font(monoFontFamily).FontFeatures("tnum").Width(72)
+				})
+
+				ui.Row(c).FillWidth().Padding(6, 0, 0, 0).Children(func() {
+					ui.Box(c).Grow(1)
+					if flatButton(c, p, "save-prefs", nil, "Save Preferences", true, false, false) {
+						if secs, err := strconv.Atoi(strings.TrimSpace(u.timeoutDraft)); err == nil && secs >= 5 && secs <= 300 {
+							u.cfgDraft.PromptTimeoutSeconds = secs
+						}
+						if err := u.svc.UpdateConfig(u.cfgDraft); err != nil {
+							u.setError("Save preferences failed: " + err.Error())
+						} else {
+							u.cfgDraft = u.svc.Config()
+							u.timeoutDraft = strconv.Itoa(u.cfgDraft.PromptTimeoutSeconds)
+							c.Toast("Preferences saved")
+						}
+					}
+				})
+			})
+
 			// Platform Diagnostics
 			if doc := u.getDoctor(); doc != nil {
+				hairline(c, p)
+
 				ui.Column(c).FillWidth().Gap(10).Children(func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 						ui.Text(c, "Platform diagnostics").FontSize(15).FontWeight(600).TextColor(p.Text)
@@ -1411,40 +1453,6 @@ func (u *AppUI) viewHealth(c *ui.Context, p palette) {
 					}
 				})
 			}
-
-			hairline(c, p)
-
-			// Preferences
-			ui.Column(c).FillWidth().Gap(10).Children(func() {
-				ui.Text(c, "Security & agent preferences").FontSize(15).FontWeight(600).TextColor(p.Text)
-				u.prefSwitchRow(c, p, "Lock cached approvals on screen lock", "Purge TTL and session grants immediately when the screen locks", &u.cfgDraft.LockOnScreenLock)
-				u.prefSwitchRow(c, p, "Lock cached approvals on sleep", "Purge cached grants before system suspend", &u.cfgDraft.LockOnSleep)
-				u.prefSwitchRow(c, p, "Notify on cached / background signings", "Send a silent OS notification when a cached key signs", &u.cfgDraft.NotifyOnSign)
-				u.prefSwitchRow(c, p, "Notify on denied or timed-out signings", "Alert whenever a signing request is blocked", &u.cfgDraft.NotifyOnDenied)
-				u.prefSwitchRow(c, p, "Allow ephemeral ssh-add keys in memory", "Disabled by default so all keys remain hardware or keyring backed", &u.cfgDraft.AllowEphemeralSSHAdd)
-
-				ui.Row(c).FillWidth().Padding(4, 0).AlignItems(ui.Center).Gap(10).Children(func() {
-					ui.Column(c).Gap(2).Grow(1).Children(func() {
-						ui.Text(c, "Verification timeout (seconds)").FontSize(12.5).FontWeight(500).TextColor(p.Text)
-						ui.Text(c, "Deny signing requests left unanswered after this interval (5–300s)").FontSize(11.5).TextColor(p.TextMuted)
-					})
-					ui.TextInput(c, &u.timeoutDraft).Font(monoFontFamily).FontFeatures("tnum").Width(72)
-				})
-
-				ui.Row(c).FillWidth().Padding(6, 0, 0, 0).Children(func() {
-					ui.Box(c).Grow(1)
-					if flatButton(c, p, "save-prefs", nil, "Save Preferences", true, false, false) {
-						if secs, err := strconv.Atoi(strings.TrimSpace(u.timeoutDraft)); err == nil && secs >= 5 && secs <= 300 {
-							u.cfgDraft.PromptTimeoutSeconds = secs
-						}
-						if err := u.svc.UpdateConfig(u.cfgDraft); err != nil {
-							u.setError("Save preferences failed: " + err.Error())
-						} else {
-							c.Toast("Preferences saved")
-						}
-					}
-				})
-			})
 		})
 	})
 }

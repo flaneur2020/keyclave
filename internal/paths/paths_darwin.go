@@ -34,5 +34,6 @@ func defaultForHome(home string) *Paths {
 		KeyIndexFile:      filepath.Join(appSupport, "keys", "index.json"),
 		HostsFile:         filepath.Join(appSupport, "hosts.json"),
 		AuditLogFile:      filepath.Join(logsDir, "audit.jsonl"),
+		AutostartFile:     filepath.Join(home, "Library", "LaunchAgents", "io.keyclave.agent.plist"),
 	}
 }

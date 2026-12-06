@@ -111,4 +111,31 @@ func TestServiceLifecycleIPCImportAndDoctor(t *testing.T) {
 	if !doc.AgentRunning || len(doc.Backends) == 0 || len(doc.Verifiers) == 0 {
 		t.Fatalf("unexpected doctor report: %+v", doc)
 	}
+
+	// Verify Launch at login preference writes and removes the autostart entry.
+	cfg := svc.Config()
+	if cfg.OpenAtLogin {
+		t.Fatalf("expected OpenAtLogin false initially")
+	}
+	cfg.OpenAtLogin = true
+	if err := svc.UpdateConfig(cfg); err != nil {
+		t.Fatalf("UpdateConfig enable OpenAtLogin: %v", err)
+	}
+	if _, err := os.Stat(p.AutostartFile); err != nil {
+		t.Fatalf("expected autostart file at %s after enabling: %v", p.AutostartFile, err)
+	}
+	if !svc.RefreshAutostartState() {
+		t.Fatalf("expected RefreshAutostartState true after enabling")
+	}
+
+	cfg.OpenAtLogin = false
+	if err := svc.UpdateConfig(cfg); err != nil {
+		t.Fatalf("UpdateConfig disable OpenAtLogin: %v", err)
+	}
+	if _, err := os.Stat(p.AutostartFile); !os.IsNotExist(err) {
+		t.Fatalf("expected autostart file removed after disabling, err=%v", err)
+	}
+	if svc.RefreshAutostartState() {
+		t.Fatalf("expected RefreshAutostartState false after disabling")
+	}
 }

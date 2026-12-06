@@ -14,9 +14,15 @@ import (
 	"github.com/flaneur2020/keyclave/internal/auth"
 )
 
+// DesktopOptions customizes desktop GUI startup behavior.
+type DesktopOptions struct {
+	// StartHidden starts the app minimized to the system tray / menu bar when a tray is available.
+	StartHidden bool
+}
+
 // RunDesktop launches the full Keyclave mygo desktop app, system tray/menu bar,
 // power lock/sleep watchers, desktop notifications, and embedded SSH agent.
-func RunDesktop() error {
+func RunDesktop(opts DesktopOptions) error {
 	mygo.App.SetName("Keyclave")
 	mygo.App.SetVersion(app.Version)
 
@@ -235,12 +241,18 @@ func RunDesktop() error {
 		}
 
 		// Create main application window with integrated title bar and neutral Zinc background.
+		mu.Lock()
+		hasTray := tray != nil
+		mu.Unlock()
+		startHidden := (opts.StartHidden || mygo.App.WasOpenedAtLogin()) && hasTray
+
 		winOpts := mygo.WindowOptions{
 			Title:           "Keyclave",
 			Width:           1080,
 			Height:          680,
 			MinWidth:        860,
 			MinHeight:       540,
+			Hidden:          startHidden,
 			TitleBarStyle:   mygo.TitleBarHiddenInset,
 			BackgroundColor: "light-dark(#FFFFFF, #09090B)",
 			Content:         ui.View(appUI.View),

@@ -27,6 +27,7 @@ type Paths struct {
 	KeyIndexFile      string
 	HostsFile         string
 	AuditLogFile      string
+	AutostartFile     string
 }
 
 // Default returns platform-appropriate Paths for the current user.
@@ -67,6 +68,7 @@ func NewFromBase(baseDir string) *Paths {
 		KeyIndexFile:      filepath.Join(dataDir, "keys", "index.json"),
 		HostsFile:         filepath.Join(configDir, "hosts.json"),
 		AuditLogFile:      filepath.Join(stateDir, "audit.jsonl"),
+		AutostartFile:     filepath.Join(baseDir, "autostart", "keyclave.autostart"),
 	}
 }
 

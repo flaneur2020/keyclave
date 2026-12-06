@@ -171,14 +171,17 @@ func TestAppUIRedesignedWorkspaceAndSafety(t *testing.T) {
 	}
 	dumpFrame(t, shotDir, "04-ssh-config-dark.png", tester)
 
-	// 5. Health tab.
-	if err := tester.Click("Health"); err != nil {
-		t.Fatalf("Click Health: %v", err)
+	// 5. Preferences tab.
+	if err := tester.Click("Preferences"); err != nil {
+		t.Fatalf("Click Preferences: %v", err)
+	}
+	if !tester.HasText("Launch at login") {
+		t.Fatalf("expected Preferences tab Launch at login option, texts=%v", tester.Texts())
 	}
 	if !tester.HasText("Platform diagnostics") {
-		t.Fatalf("expected Health tab diagnostics")
+		t.Fatalf("expected Preferences tab diagnostics, texts=%v", tester.Texts())
 	}
-	dumpFrame(t, shotDir, "05-health-dark.png", tester)
+	dumpFrame(t, shotDir, "05-preferences-dark.png", tester)
 
 	// 6. Live Verification modal approval flow.
 	verifyDone := make(chan error, 1)

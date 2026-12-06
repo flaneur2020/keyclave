@@ -17,6 +17,7 @@ import (
 	"github.com/flaneur2020/keyclave/internal/agent"
 	"github.com/flaneur2020/keyclave/internal/audit"
 	"github.com/flaneur2020/keyclave/internal/auth"
+	"github.com/flaneur2020/keyclave/internal/autostart"
 	"github.com/flaneur2020/keyclave/internal/config"
 	"github.com/flaneur2020/keyclave/internal/ipc"
 	"github.com/flaneur2020/keyclave/internal/keystore"
@@ -44,7 +45,7 @@ type StatusSnapshot struct {
 	ManagedSSH      bool   `json:"managed_ssh"`
 }
 
-// DoctorReport contains comprehensive diagnostics for CLI and GUI Health views.
+// DoctorReport contains comprehensive diagnostics for CLI and GUI Preferences views.
 type DoctorReport struct {
 	Version        string                      `json:"version"`
 	OS             string                      `json:"os"`
@@ -104,6 +105,9 @@ func NewService(opts Options) (*Service, error) {
 	cfg, err := config.LoadAppConfig(p.ConfigFile)
 	if err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
+	}
+	if p.AutostartFile != "" {
+		cfg.OpenAtLogin = autostart.IsEnabled(p.AutostartFile)
 	}
 	hosts, err := config.LoadHostBindings(p.HostsFile)
 	if err != nil {
@@ -259,11 +263,38 @@ func (s *Service) Config() config.AppConfig {
 	return s.cfg
 }
 
-// UpdateConfig persists updated preferences and synchronizes agent & ~/.ssh/config settings.
+// RefreshAutostartState checks the OS login-item/autostart state and syncs it
+// into the in-memory config copy.
+func (s *Service) RefreshAutostartState() bool {
+	if s.paths.AutostartFile == "" {
+		return s.Config().OpenAtLogin
+	}
+	enabled := autostart.IsEnabled(s.paths.AutostartFile)
+	s.mu.Lock()
+	s.cfg.OpenAtLogin = enabled
+	s.mu.Unlock()
+	return enabled
+}
+
+// UpdateConfig persists updated preferences and synchronizes agent, autostart & ~/.ssh/config settings.
 func (s *Service) UpdateConfig(cfg config.AppConfig) error {
 	if cfg.PromptTimeoutSeconds <= 0 {
 		cfg.PromptTimeoutSeconds = 30
 	}
+
+	s.mu.RLock()
+	prev := s.cfg
+	s.mu.RUnlock()
+
+	if s.paths.AutostartFile != "" {
+		currentlyEnabled := autostart.IsEnabled(s.paths.AutostartFile)
+		if cfg.OpenAtLogin != prev.OpenAtLogin || cfg.OpenAtLogin != currentlyEnabled {
+			if err := autostart.SetEnabled(s.paths.AutostartFile, cfg.OpenAtLogin); err != nil {
+				return fmt.Errorf("update launch at login: %w", err)
+			}
+		}
+	}
+
 	if err := config.SaveAppConfig(s.paths.ConfigFile, cfg); err != nil {
 		return err
 	}
