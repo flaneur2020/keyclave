@@ -171,15 +171,54 @@ func TestAppUIRedesignedWorkspaceAndSafety(t *testing.T) {
 	}
 	dumpFrame(t, shotDir, "04-ssh-config-dark.png", tester)
 
-	// 5. Preferences tab.
+	// 5. Preferences tab (auto-saves without a Save Preferences button).
 	if err := tester.Click("Preferences"); err != nil {
 		t.Fatalf("Click Preferences: %v", err)
 	}
 	if !tester.HasText("Launch at login") {
 		t.Fatalf("expected Preferences tab Launch at login option, texts=%v", tester.Texts())
 	}
+	if tester.HasText("Save Preferences") {
+		t.Fatalf("expected Save Preferences button to be removed")
+	}
 	if !tester.HasText("Platform diagnostics") {
 		t.Fatalf("expected Preferences tab diagnostics, texts=%v", tester.Texts())
+	}
+	if sw, ok := tester.AccessByRole(mygoui.RoleSwitch, "Launch at login"); !ok {
+		t.Fatalf("expected Launch at login switch in accessibility tree")
+	} else {
+		if !svc.Config().OpenAtLogin {
+			t.Fatalf("expected Launch at login enabled by default")
+		}
+		if _, err := os.Stat(p.AutostartFile); err != nil {
+			t.Fatalf("expected autostart file present by default: %v", err)
+		}
+		// Toggle off and verify auto-save disables it.
+		tester.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
+		if svc.Config().OpenAtLogin {
+			t.Fatalf("expected Launch at login switch toggle to auto-save OpenAtLogin=false")
+		}
+		if _, err := os.Stat(p.AutostartFile); !os.IsNotExist(err) {
+			t.Fatalf("expected autostart file removed on toggle off, err=%v", err)
+		}
+		// Toggle back on and verify auto-save re-enables it.
+		tester.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
+		if !svc.Config().OpenAtLogin {
+			t.Fatalf("expected Launch at login switch toggle to auto-save OpenAtLogin=true")
+		}
+		if _, err := os.Stat(p.AutostartFile); err != nil {
+			t.Fatalf("expected autostart file recreated on toggle on: %v", err)
+		}
+	}
+	if in, ok := tester.AccessByRole(mygoui.RoleTextField, "Verification timeout (seconds)"); !ok {
+		t.Fatalf("expected Verification timeout text field in accessibility tree")
+	} else {
+		tester.ClickAt(in.Bounds.X+in.Bounds.W/2, in.Bounds.Y+in.Bounds.H/2)
+		tester.Key(mygoui.Cmd, mygoui.KeyA)
+		tester.Type("45")
+		if got := svc.Config().PromptTimeoutSeconds; got != 45 {
+			t.Fatalf("expected Verification timeout to auto-save 45, got %d", got)
+		}
 	}
 	dumpFrame(t, shotDir, "05-preferences-dark.png", tester)
 

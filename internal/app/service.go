@@ -60,30 +60,33 @@ type DoctorReport struct {
 
 // Options customizes Service initialization (for GUI modal hooks or hermetic tests).
 type Options struct {
-	Paths          *paths.Paths
-	Backends       []keystore.KeyBackend
-	Verifier       *auth.ChainVerifier
-	GUIModal       auth.Verifier
-	OnFprintPrompt func(auth.SignContext, bool)
-	OnFocusGUI     func()
+	Paths             *paths.Paths
+	Backends          []keystore.KeyBackend
+	Verifier          *auth.ChainVerifier
+	GUIModal          auth.Verifier
+	OnFprintPrompt    func(auth.SignContext, bool)
+	OnFocusGUI        func()
+	SkipAutostartInit bool
 }
 
 // Service is the decoupled application controller shared by the CLI, headless agent, and mygo GUI.
 type Service struct {
-	paths     *paths.Paths
-	registry  *keystore.Registry
-	verifier  *auth.ChainVerifier
-	policy    *policy.Engine
-	audit     *audit.Logger
-	sshMgr    *sshconfig.Manager
-	agentSrv  *agent.Server
-	ipcSrv    *ipc.Server
-	onFocus   func()
+	paths             *paths.Paths
+	registry          *keystore.Registry
+	verifier          *auth.ChainVerifier
+	policy            *policy.Engine
+	audit             *audit.Logger
+	sshMgr            *sshconfig.Manager
+	agentSrv          *agent.Server
+	ipcSrv            *ipc.Server
+	onFocus           func()
+	skipAutostartInit bool
 
-	mu         sync.RWMutex
-	cfg        config.AppConfig
-	hosts      []config.HostBinding
-	onChange   []func()
+	mu       sync.RWMutex
+	firstRun bool
+	cfg      config.AppConfig
+	hosts    []config.HostBinding
+	onChange []func()
 }
 
 // NewService initializes all Keyclave subsystems.
@@ -102,11 +105,14 @@ func NewService(opts Options) (*Service, error) {
 		return nil, fmt.Errorf("initialize directories: %w", err)
 	}
 
+	_, cfgStatErr := os.Stat(p.ConfigFile)
+	configExists := cfgStatErr == nil
+
 	cfg, err := config.LoadAppConfig(p.ConfigFile)
 	if err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
-	if p.AutostartFile != "" {
+	if configExists && p.AutostartFile != "" {
 		cfg.OpenAtLogin = autostart.IsEnabled(p.AutostartFile)
 	}
 	hosts, err := config.LoadHostBindings(p.HostsFile)
@@ -143,16 +149,18 @@ func NewService(opts Options) (*Service, error) {
 	agentSrv.SetAllowEphemeralSSHAdd(cfg.AllowEphemeralSSHAdd)
 
 	svc := &Service{
-		paths:    p,
-		registry: reg,
-		verifier: ver,
-		policy:   pol,
-		audit:    aud,
-		sshMgr:   sshMgr,
-		agentSrv: agentSrv,
-		onFocus:  opts.OnFocusGUI,
-		cfg:      cfg,
-		hosts:    hosts,
+		paths:             p,
+		registry:          reg,
+		verifier:          ver,
+		policy:            pol,
+		audit:             aud,
+		sshMgr:            sshMgr,
+		agentSrv:          agentSrv,
+		onFocus:           opts.OnFocusGUI,
+		skipAutostartInit: opts.SkipAutostartInit,
+		firstRun:          !configExists,
+		cfg:               cfg,
+		hosts:             hosts,
 	}
 
 	svc.ipcSrv = ipc.NewServer(p.ControlSocket, svc.handleRPC)
@@ -211,6 +219,24 @@ func (s *Service) Start(ctx context.Context) error {
 			}
 		},
 	)
+
+	s.mu.Lock()
+	shouldInitAutostart := s.firstRun && !s.skipAutostartInit && s.paths.AutostartFile != ""
+	if shouldInitAutostart {
+		s.firstRun = false
+	}
+	s.mu.Unlock()
+	if shouldInitAutostart {
+		cfg := s.Config()
+		if cfg.OpenAtLogin && !autostart.IsEnabled(s.paths.AutostartFile) {
+			if err := autostart.SetEnabled(s.paths.AutostartFile, true); err != nil {
+				s.mu.Lock()
+				s.cfg.OpenAtLogin = false
+				s.mu.Unlock()
+			}
+		}
+		_ = config.SaveAppConfig(s.paths.ConfigFile, s.Config())
+	}
 
 	if s.Config().ManageSSHConfig {
 		_ = s.SyncSSHConfig()

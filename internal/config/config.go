@@ -131,7 +131,7 @@ func DefaultAppConfig() AppConfig {
 		NotifyOnDenied:       true,
 		AllowEphemeralSSHAdd: false,
 		PromptTimeoutSeconds: 30,
-		OpenAtLogin:          false,
+		OpenAtLogin:          true,
 	}
 }
 

@@ -1382,33 +1382,49 @@ func (u *AppUI) viewPreferences(c *ui.Context, p palette) {
 			// Preferences
 			ui.Column(c).FillWidth().Gap(10).Children(func() {
 				ui.Text(c, "Preferences").FontSize(15).FontWeight(600).TextColor(p.Text)
-				u.prefSwitchRow(c, p, "Launch at login", "Automatically start Keyclave in the background when you log in", &u.cfgDraft.OpenAtLogin)
-				u.prefSwitchRow(c, p, "Lock cached approvals on screen lock", "Purge TTL and session grants immediately when the screen locks", &u.cfgDraft.LockOnScreenLock)
-				u.prefSwitchRow(c, p, "Lock cached approvals on sleep", "Purge cached grants before system suspend", &u.cfgDraft.LockOnSleep)
-				u.prefSwitchRow(c, p, "Notify on cached / background signings", "Send a silent OS notification when a cached key signs", &u.cfgDraft.NotifyOnSign)
-				u.prefSwitchRow(c, p, "Notify on denied or timed-out signings", "Alert whenever a signing request is blocked", &u.cfgDraft.NotifyOnDenied)
-				u.prefSwitchRow(c, p, "Allow ephemeral ssh-add keys in memory", "Disabled by default so all keys remain hardware or keyring backed", &u.cfgDraft.AllowEphemeralSSHAdd)
+				changed := false
+				if u.prefSwitchRow(c, p, "Launch at login", "Automatically start Keyclave in the background when you log in", &u.cfgDraft.OpenAtLogin) {
+					changed = true
+				}
+				if u.prefSwitchRow(c, p, "Lock cached approvals on screen lock", "Purge TTL and session grants immediately when the screen locks", &u.cfgDraft.LockOnScreenLock) {
+					changed = true
+				}
+				if u.prefSwitchRow(c, p, "Lock cached approvals on sleep", "Purge cached grants before system suspend", &u.cfgDraft.LockOnSleep) {
+					changed = true
+				}
+				if u.prefSwitchRow(c, p, "Notify on cached / background signings", "Send a silent OS notification when a cached key signs", &u.cfgDraft.NotifyOnSign) {
+					changed = true
+				}
+				if u.prefSwitchRow(c, p, "Notify on denied or timed-out signings", "Alert whenever a signing request is blocked", &u.cfgDraft.NotifyOnDenied) {
+					changed = true
+				}
+				if u.prefSwitchRow(c, p, "Allow ephemeral ssh-add keys in memory", "Disabled by default so all keys remain hardware or keyring backed", &u.cfgDraft.AllowEphemeralSSHAdd) {
+					changed = true
+				}
+				if changed {
+					u.savePreferences()
+				}
 
+				timeoutSecs, timeoutErr := strconv.Atoi(strings.TrimSpace(u.timeoutDraft))
+				timeoutValid := timeoutErr == nil && timeoutSecs >= 5 && timeoutSecs <= 300
+				hintColor := p.TextMuted
+				if !timeoutValid {
+					hintColor = p.Warning
+				}
 				ui.Row(c).FillWidth().Padding(4, 0).AlignItems(ui.Center).Gap(10).Children(func() {
 					ui.Column(c).Gap(2).Grow(1).Children(func() {
 						ui.Text(c, "Verification timeout (seconds)").FontSize(12.5).FontWeight(500).TextColor(p.Text)
-						ui.Text(c, "Deny signing requests left unanswered after this interval (5–300s)").FontSize(11.5).TextColor(p.TextMuted)
+						ui.Text(c, "Deny signing requests left unanswered after this interval (5–300s)").FontSize(11.5).TextColor(hintColor)
 					})
-					ui.TextInput(c, &u.timeoutDraft).Font(monoFontFamily).FontFeatures("tnum").Width(72)
-				})
-
-				ui.Row(c).FillWidth().Padding(6, 0, 0, 0).Children(func() {
-					ui.Box(c).Grow(1)
-					if flatButton(c, p, "save-prefs", nil, "Save Preferences", true, false, false) {
+					timeoutIn := ui.TextInput(c, &u.timeoutDraft).Label("Verification timeout (seconds)").Font(monoFontFamily).FontFeatures("tnum").Width(72)
+					if timeoutIn.Changed() || timeoutIn.Submitted() {
 						if secs, err := strconv.Atoi(strings.TrimSpace(u.timeoutDraft)); err == nil && secs >= 5 && secs <= 300 {
-							u.cfgDraft.PromptTimeoutSeconds = secs
-						}
-						if err := u.svc.UpdateConfig(u.cfgDraft); err != nil {
-							u.setError("Save preferences failed: " + err.Error())
-						} else {
-							u.cfgDraft = u.svc.Config()
-							u.timeoutDraft = strconv.Itoa(u.cfgDraft.PromptTimeoutSeconds)
-							c.Toast("Preferences saved")
+							if secs != u.cfgDraft.PromptTimeoutSeconds {
+								u.cfgDraft.PromptTimeoutSeconds = secs
+								u.savePreferences()
+							}
+						} else if timeoutIn.Submitted() {
+							u.timeoutDraft = strconv.Itoa(u.svc.Config().PromptTimeoutSeconds)
 						}
 					}
 				})
@@ -1474,14 +1490,28 @@ func (u *AppUI) diagLine(c *ui.Context, p palette, ok bool, name, detail string)
 	})
 }
 
-func (u *AppUI) prefSwitchRow(c *ui.Context, p palette, title, desc string, val *bool) {
+func (u *AppUI) savePreferences() {
+	if err := u.svc.UpdateConfig(u.cfgDraft); err != nil {
+		u.setError("Save preferences failed: " + err.Error())
+		u.cfgDraft = u.svc.Config()
+		return
+	}
+	u.setError("")
+	u.cfgDraft = u.svc.Config()
+}
+
+func (u *AppUI) prefSwitchRow(c *ui.Context, p palette, title, desc string, val *bool) bool {
+	changed := false
 	ui.Row(c).FillWidth().Padding(4, 0).Gap(12).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Gap(2).Grow(1).Children(func() {
 			ui.Text(c, title).FontSize(12.5).FontWeight(500).TextColor(p.Text)
 			ui.Text(c, desc).FontSize(11.5).TextColor(p.TextMuted)
 		})
-		ui.Switch(c, val)
+		if ui.Switch(c, val).Label(title).Changed() {
+			changed = true
+		}
 	})
+	return changed
 }
 
 // --- MODALS (Flat, 1px bordered, Radius(6), Esc-dismissible) ---

@@ -112,20 +112,16 @@ func TestServiceLifecycleIPCImportAndDoctor(t *testing.T) {
 		t.Fatalf("unexpected doctor report: %+v", doc)
 	}
 
-	// Verify Launch at login preference writes and removes the autostart entry.
+	// Verify Launch at login defaults to true and creates the autostart entry on first start.
 	cfg := svc.Config()
-	if cfg.OpenAtLogin {
-		t.Fatalf("expected OpenAtLogin false initially")
-	}
-	cfg.OpenAtLogin = true
-	if err := svc.UpdateConfig(cfg); err != nil {
-		t.Fatalf("UpdateConfig enable OpenAtLogin: %v", err)
+	if !cfg.OpenAtLogin {
+		t.Fatalf("expected OpenAtLogin true by default")
 	}
 	if _, err := os.Stat(p.AutostartFile); err != nil {
-		t.Fatalf("expected autostart file at %s after enabling: %v", p.AutostartFile, err)
+		t.Fatalf("expected autostart file at %s by default: %v", p.AutostartFile, err)
 	}
 	if !svc.RefreshAutostartState() {
-		t.Fatalf("expected RefreshAutostartState true after enabling")
+		t.Fatalf("expected RefreshAutostartState true by default")
 	}
 
 	cfg.OpenAtLogin = false
@@ -137,5 +133,16 @@ func TestServiceLifecycleIPCImportAndDoctor(t *testing.T) {
 	}
 	if svc.RefreshAutostartState() {
 		t.Fatalf("expected RefreshAutostartState false after disabling")
+	}
+
+	cfg.OpenAtLogin = true
+	if err := svc.UpdateConfig(cfg); err != nil {
+		t.Fatalf("UpdateConfig re-enable OpenAtLogin: %v", err)
+	}
+	if _, err := os.Stat(p.AutostartFile); err != nil {
+		t.Fatalf("expected autostart file recreated after enabling: %v", err)
+	}
+	if !svc.RefreshAutostartState() {
+		t.Fatalf("expected RefreshAutostartState true after re-enabling")
 	}
 }

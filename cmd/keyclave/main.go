@@ -104,7 +104,7 @@ func runAgent(args []string) error {
 	syncCfg := fs.Bool("sync-ssh-config", true, "Sync ~/.ssh/config Include blocks on startup")
 	_ = fs.Parse(args)
 
-	svc, err := app.NewService(app.Options{})
+	svc, err := app.NewService(app.Options{SkipAutostartInit: true})
 	if err != nil {
 		return err
 	}
@@ -135,7 +135,7 @@ func runDoctor(args []string) error {
 	asJSON := fs.Bool("json", false, "Output diagnostics as JSON")
 	_ = fs.Parse(args)
 
-	svc, err := app.NewService(app.Options{})
+	svc, err := app.NewService(app.Options{SkipAutostartInit: true})
 	if err != nil {
 		return err
 	}
@@ -250,7 +250,7 @@ func runKeys(args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: keyclave keys [list|generate|import|delete|test-sign]")
 	}
-	svc, err := app.NewService(app.Options{})
+	svc, err := app.NewService(app.Options{SkipAutostartInit: true})
 	if err != nil {
 		return err
 	}
@@ -364,7 +364,7 @@ func runHosts(args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: keyclave hosts [list|add|remove|sync|preview]")
 	}
-	svc, err := app.NewService(app.Options{})
+	svc, err := app.NewService(app.Options{SkipAutostartInit: true})
 	if err != nil {
 		return err
 	}
