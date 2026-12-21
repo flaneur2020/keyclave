@@ -22,6 +22,7 @@ const (
 	DecisionApproved Decision = "approved"
 	DecisionCached   Decision = "cached"
 	DecisionNotify   Decision = "notify-only"
+	DecisionNothing  Decision = "nothing"
 	DecisionDenied   Decision = "denied"
 	DecisionTimedOut Decision = "timed-out"
 	DecisionError    Decision = "error"

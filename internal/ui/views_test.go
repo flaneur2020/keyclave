@@ -134,12 +134,28 @@ func TestAppUIRedesignedWorkspaceAndSafety(t *testing.T) {
 	tester.SetDark(true)
 	tester.Frame()
 
-	// 2. Copy Public Key updates clipboard.
+	// 2. Copy Public Key updates clipboard, and "Nothing" verify policy can be selected.
 	if err := tester.Click("Copy Public Key"); err != nil {
 		t.Fatalf("Click Copy Public Key: %v", err)
 	}
 	if got := tester.Clipboard(); got != meta1.PublicKey && got != meta2.PublicKey {
 		t.Fatalf("clipboard = %q, expected one of managed public keys", got)
+	}
+	if err := tester.Click("Nothing"); err != nil {
+		t.Fatalf("Click Nothing verify policy: %v", err)
+	}
+	if !tester.HasText("Signs local requests silently without verification or notification. Forwarded agents still prompt interactively.") {
+		t.Fatalf("expected Nothing policy explanation after selecting Nothing, texts=%v", tester.Texts())
+	}
+	foundNothing := false
+	for _, k := range svc.Keys() {
+		if k.Policy.Mode == config.ApprovalNothing {
+			foundNothing = true
+			break
+		}
+	}
+	if !foundNothing {
+		t.Fatalf("expected selected key policy to be persisted as %q", config.ApprovalNothing)
 	}
 
 	// 3. Select local insecure key -> verify warning -> click Fix (chmod 600).

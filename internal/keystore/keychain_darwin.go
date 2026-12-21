@@ -102,7 +102,7 @@ func (b *MacOSKeychainBackend) addItem(f *darwinFrameworks, keyID, name string, 
 
 	if dataProtection {
 		f.CFDictionarySetValue(attrs, f.kSecUseDataProtectionKeychain, f.kCFBooleanTrue)
-		if policy.Mode != config.ApprovalNotifyOnly {
+		if policy.Mode != config.ApprovalNotifyOnly && policy.Mode != config.ApprovalNothing {
 			var cfErr uintptr
 			acl := f.SecAccessControlCreateWithFlags(0, f.kSecAttrAccessibleWhenUnlockedThisDeviceOnly, kSecAccessControlUserPresence, &cfErr)
 			if cfErr != 0 {

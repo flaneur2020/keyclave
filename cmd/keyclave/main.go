@@ -273,7 +273,7 @@ func runKeys(args []string) error {
 		comment := fs.String("comment", "", "Public key comment")
 		backend := fs.String("backend", "", "Backend (tpm2, tpm2-sealed, secret-service, secure-enclave, macos-keychain)")
 		algo := fs.String("algo", "", "Algorithm (ecdsa-sha2-nistp256, ssh-ed25519, rsa-2048, rsa-4096)")
-		policyMode := fs.String("policy", "always", "Approval policy (always, ttl, session, notify-only)")
+		policyMode := fs.String("policy", "always", "Approval policy (always, ttl, session, notify-only, nothing)")
 		ttl := fs.Int("ttl", 300, "Cache TTL in seconds when policy=ttl")
 		pin := fs.String("pin", "", "Optional TPM userAuth PIN")
 		_ = fs.Parse(args[1:])

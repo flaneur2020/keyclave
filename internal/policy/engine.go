@@ -92,10 +92,17 @@ func (e *Engine) Evaluate(ctx context.Context, sc auth.SignContext) (*Evaluation
 	}
 
 	// Security invariant: forwarded SSH agent requests ALWAYS require interactive verification,
-	// regardless of notify-only, ttl, or session policy.
+	// regardless of nothing, notify-only, ttl, or session policy.
 	// Hardware PIN keys also cannot bypass PIN collection unless PIN isn't required.
 	if !sc.IsForwarded && !sc.RequirePIN {
 		switch policy.Mode {
+		case config.ApprovalNothing:
+			return &Evaluation{
+				Allowed:  true,
+				Decision: audit.DecisionNothing,
+				Verifier: "policy:nothing",
+			}, nil
+
 		case config.ApprovalNotifyOnly:
 			return &Evaluation{
 				Allowed:  true,

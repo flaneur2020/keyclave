@@ -119,7 +119,25 @@ func TestPolicyModesAndSecurityInvariants(t *testing.T) {
 		t.Fatalf("notify-only forwarded must prompt: %+v err=%v prompts=%d", evNFwd, err, prompts.Load())
 	}
 
-	// 4. Denial maps cleanly to DecisionDenied.
+	// 4. Nothing skips interactive prompt and notification for local use, but STILL prompts if forwarded.
+	prompts.Store(0)
+	nothingCtx := auth.SignContext{
+		Key: config.KeyMetadata{
+			ID:     "k-nothing",
+			Policy: config.ApprovalPolicy{Mode: config.ApprovalNothing},
+		},
+	}
+	evNothing, err := eng.Evaluate(ctx, nothingCtx)
+	if err != nil || !evNothing.Allowed || evNothing.Decision != audit.DecisionNothing || prompts.Load() != 0 {
+		t.Fatalf("nothing local failed: %+v err=%v prompts=%d", evNothing, err, prompts.Load())
+	}
+	nothingCtx.IsForwarded = true
+	evNothingFwd, err := eng.Evaluate(ctx, nothingCtx)
+	if err != nil || evNothingFwd.Decision != audit.DecisionApproved || prompts.Load() != 1 {
+		t.Fatalf("nothing forwarded must prompt: %+v err=%v prompts=%d", evNothingFwd, err, prompts.Load())
+	}
+
+	// 5. Denial maps cleanly to DecisionDenied.
 	shouldApprove = false
 	evDeny, err := eng.Evaluate(ctx, alwaysCtx)
 	if !errors.Is(err, auth.ErrDenied) || evDeny == nil || evDeny.Allowed || evDeny.Decision != audit.DecisionDenied {

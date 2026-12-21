@@ -851,7 +851,7 @@ func (u *AppUI) renderManagedInspector(c *ui.Context, p palette, k config.KeyMet
 				ui.Column(c).Grow(1).Gap(5).Children(func() {
 					polIdx := policyModeToIndex(k.Policy.Mode)
 					ui.Row(c).Children(func() {
-						if ui.Segmented(c, &polIdx, "Always", "5m TTL", "Session", "Notify").Changed() {
+						if segmentedControl(c, p, &polIdx, "Always", "5m TTL", "Session", "Notify", "Nothing").Changed() {
 							newPol := k.Policy
 							newPol.Mode = indexToPolicyMode(polIdx)
 							if newPol.TTLSeconds <= 0 {
@@ -1044,7 +1044,7 @@ func (u *AppUI) viewSSHConfig(c *ui.Context, p palette) {
 			BorderWidth(0, 0, 1, 0).
 			AlignItems(ui.Center).
 			Children(func() {
-				if ui.Segmented(c, &u.configMode, "Structured", "Raw ~/.ssh/config").Changed() {
+				if segmentedControl(c, p, &u.configMode, "Structured", "Raw ~/.ssh/config").Changed() {
 					if u.configMode == 1 {
 						u.loadRawConfig()
 					}
@@ -1258,7 +1258,7 @@ func (u *AppUI) viewActivity(c *ui.Context, p palette) {
 			BorderWidth(0, 0, 1, 0).
 			AlignItems(ui.Center).
 			Children(func() {
-				ui.Segmented(c, &u.activityFilter, "All", "Approved", "Cached", "Blocked")
+				segmentedControl(c, p, &u.activityFilter, "All", "Approved", "Cached", "Blocked")
 				ui.Spacer(c)
 				if flatButton(c, p, "act-lock", iconLock, "Lock Cache", false, false, false) {
 					u.svc.LockAll()
@@ -1296,7 +1296,7 @@ func (u *AppUI) viewActivity(c *ui.Context, p palette) {
 					continue
 				}
 			case 2:
-				if e.Decision != audit.DecisionCached && e.Decision != audit.DecisionNotify {
+				if e.Decision != audit.DecisionCached && e.Decision != audit.DecisionNotify && e.Decision != audit.DecisionNothing {
 					continue
 				}
 			case 3:
@@ -1321,7 +1321,7 @@ func (u *AppUI) viewActivity(c *ui.Context, p palette) {
 					switch e.Decision {
 					case audit.DecisionDenied, audit.DecisionTimedOut, audit.DecisionError:
 						decColor = p.Danger
-					case audit.DecisionCached, audit.DecisionNotify:
+					case audit.DecisionCached, audit.DecisionNotify, audit.DecisionNothing:
 						decColor = p.Warning
 					}
 					purpose := e.Purpose
@@ -1602,6 +1602,7 @@ func (u *AppUI) renderGenerateModal(c *ui.Context, p palette) {
 					string(config.ApprovalTTL),
 					string(config.ApprovalSession),
 					string(config.ApprovalNotifyOnly),
+					string(config.ApprovalNothing),
 				}).FillWidth()
 			})
 			if u.genBackend == string(config.BackendTPM2Native) || u.genBackend == string(config.BackendTPM2Sealed) {
@@ -2073,6 +2074,8 @@ func policyModeToIndex(mode config.ApprovalMode) int {
 		return 2
 	case config.ApprovalNotifyOnly:
 		return 3
+	case config.ApprovalNothing:
+		return 4
 	default:
 		return 0
 	}
@@ -2086,6 +2089,8 @@ func indexToPolicyMode(i int) config.ApprovalMode {
 		return config.ApprovalSession
 	case 3:
 		return config.ApprovalNotifyOnly
+	case 4:
+		return config.ApprovalNothing
 	default:
 		return config.ApprovalAlways
 	}
@@ -2099,6 +2104,8 @@ func policyExplanation(pol config.ApprovalPolicy) string {
 		return "Prompts once per unlocked desktop session. Forwarded agents always prompt."
 	case config.ApprovalNotifyOnly:
 		return "Signs local requests with a notification. Forwarded agents still prompt interactively."
+	case config.ApprovalNothing:
+		return "Signs local requests silently without verification or notification. Forwarded agents still prompt interactively."
 	default:
 		return "Triggers native OS verification (Polkit/fprintd or Touch ID) on every signing request."
 	}

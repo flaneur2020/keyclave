@@ -76,7 +76,7 @@ func (b *SecureEnclaveBackend) Generate(_ context.Context, keyID string, opts Ge
 	}
 
 	flags := kSecAccessControlPrivateKeyUsage
-	if opts.Policy.Mode != config.ApprovalNotifyOnly {
+	if opts.Policy.Mode != config.ApprovalNotifyOnly && opts.Policy.Mode != config.ApprovalNothing {
 		flags |= kSecAccessControlUserPresence
 	}
 	var cfErr uintptr

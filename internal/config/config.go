@@ -56,6 +56,7 @@ const (
 	ApprovalTTL        ApprovalMode = "ttl"
 	ApprovalSession    ApprovalMode = "session"
 	ApprovalNotifyOnly ApprovalMode = "notify-only"
+	ApprovalNothing    ApprovalMode = "nothing"
 )
 
 // ApprovalPolicy controls identity verification behavior for a key.

@@ -88,7 +88,7 @@ func buildZincTheme(dark bool) *mygoui.Theme {
 	cp.Background = p.Canvas
 	cp.Surface = p.Surface
 	cp.SurfaceHover = p.SurfaceHover
-	cp.SurfacePressed = p.SurfaceHover
+	cp.SurfacePressed = p.BorderStrong
 	cp.Border = p.Border
 	cp.Text = p.Text
 	cp.TextMuted = p.TextMuted
@@ -155,6 +155,43 @@ func iconButton(c *mygoui.Context, p palette, key string, icon *mygoui.SVG, tip 
 			})
 		})
 	}
+}
+
+// segmentedControl renders a high-contrast segmented selector using the Cobalt accent
+// for the active option so the selected state is immediately clear in both themes.
+func segmentedControl(c *mygoui.Context, p palette, selected *int, labels ...string) mygoui.Element {
+	parts := mygoui.SegmentedBase(c, selected, len(labels))
+	g := parts.Track.
+		AlignItems(mygoui.Stretch).
+		Padding(2).
+		Gap(2).
+		Radius(4).
+		Background(p.Surface).
+		Border(1, p.Border)
+	g.Children(func() {
+		for i, label := range labels {
+			active := i == *selected
+			s := parts.Segment(i).
+				Padding(4, 10).
+				Radius(3).
+				Center().
+				Cursor(mygoui.CursorPointer)
+			fg := p.TextMuted
+			weight := 500
+			if active {
+				s.Background(p.Accent)
+				fg = p.AccentText
+				weight = 600
+			} else if s.Hovered() {
+				s.Background(p.SurfaceHover)
+				fg = p.Text
+			}
+			s.Children(func() {
+				mygoui.Text(c, label).SingleLine().FontSize(12).FontWeight(weight).TextColor(fg)
+			})
+		}
+	})
+	return g
 }
 
 // flatButton renders a clean utilitarian 4px-radius button with optional leading icon.
