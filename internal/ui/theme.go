@@ -88,7 +88,7 @@ func buildZincTheme(dark bool) *mygoui.Theme {
 	cp.Background = p.Canvas
 	cp.Surface = p.Surface
 	cp.SurfaceHover = p.SurfaceHover
-	cp.SurfacePressed = p.BorderStrong
+	cp.SurfacePressed = p.SurfaceHover
 	cp.Border = p.Border
 	cp.Text = p.Text
 	cp.TextMuted = p.TextMuted
@@ -157,8 +157,8 @@ func iconButton(c *mygoui.Context, p palette, key string, icon *mygoui.SVG, tip 
 	}
 }
 
-// segmentedControl renders a high-contrast segmented selector using the Cobalt accent
-// for the active option so the selected state is immediately clear in both themes.
+// segmentedControl renders a monochrome Zinc segmented selector with a subtle,
+// readable contrast step for the active option in both dark and light themes.
 func segmentedControl(c *mygoui.Context, p palette, selected *int, labels ...string) mygoui.Element {
 	parts := mygoui.SegmentedBase(c, selected, len(labels))
 	g := parts.Track.
@@ -168,6 +168,10 @@ func segmentedControl(c *mygoui.Context, p palette, selected *int, labels ...str
 		Radius(4).
 		Background(p.Surface).
 		Border(1, p.Border)
+	activeBg := p.Canvas
+	if p.Dark {
+		activeBg = mygoui.Hex("#26262B")
+	}
 	g.Children(func() {
 		for i, label := range labels {
 			active := i == *selected
@@ -177,11 +181,14 @@ func segmentedControl(c *mygoui.Context, p palette, selected *int, labels ...str
 				Center().
 				Cursor(mygoui.CursorPointer)
 			fg := p.TextMuted
-			weight := 500
+			weight := 400
 			if active {
-				s.Background(p.Accent)
-				fg = p.AccentText
-				weight = 600
+				s.Background(activeBg)
+				if !p.Dark {
+					s.Border(1, p.Border)
+				}
+				fg = p.Text
+				weight = 500
 			} else if s.Hovered() {
 				s.Background(p.SurfaceHover)
 				fg = p.Text
