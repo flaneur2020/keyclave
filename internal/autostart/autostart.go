@@ -45,6 +45,24 @@ func IsEnabled(path string) bool {
 	return isEnabledAt(path)
 }
 
+// Sync refreshes an existing enabled autostart entry so its executable path
+// stays up to date after upgrades or moves (for example, versioned AppImages
+// or relocated macOS .app bundles). If autostart is disabled, Sync is a no-op.
+func Sync(path string) error {
+	if path == "" || !IsEnabled(path) {
+		return nil
+	}
+	exe, err := resolveExecutable()
+	if err != nil {
+		return err
+	}
+	want := renderEntry(exe)
+	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, want) {
+		return nil
+	}
+	return writeFileAtomic(path, want, 0o644)
+}
+
 // RenderDesktopEntry generates a FreeDesktop XDG autostart .desktop entry for Linux.
 func RenderDesktopEntry(execPath string) string {
 	return "[Desktop Entry]\n" +

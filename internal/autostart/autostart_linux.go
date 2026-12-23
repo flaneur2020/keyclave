@@ -18,8 +18,12 @@ func resolveExecutable() (string, error) {
 	return ResolveAppImageExecutable(exe, os.Getenv("APPIMAGE"), os.Getenv("APPDIR")), nil
 }
 
+func renderEntry(execPath string) []byte {
+	return []byte(RenderDesktopEntry(execPath))
+}
+
 func enableAt(path, execPath string) error {
-	return writeFileAtomic(path, []byte(RenderDesktopEntry(execPath)), 0o644)
+	return writeFileAtomic(path, renderEntry(execPath), 0o644)
 }
 
 func isEnabledAt(path string) bool {

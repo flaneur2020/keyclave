@@ -221,21 +221,27 @@ func (s *Service) Start(ctx context.Context) error {
 	)
 
 	s.mu.Lock()
-	shouldInitAutostart := s.firstRun && !s.skipAutostartInit && s.paths.AutostartFile != ""
-	if shouldInitAutostart {
+	isFirstRun := s.firstRun
+	if isFirstRun {
 		s.firstRun = false
 	}
 	s.mu.Unlock()
-	if shouldInitAutostart {
-		cfg := s.Config()
-		if cfg.OpenAtLogin && !autostart.IsEnabled(s.paths.AutostartFile) {
-			if err := autostart.SetEnabled(s.paths.AutostartFile, true); err != nil {
-				s.mu.Lock()
-				s.cfg.OpenAtLogin = false
-				s.mu.Unlock()
+	if !s.skipAutostartInit && s.paths.AutostartFile != "" {
+		if isFirstRun {
+			cfg := s.Config()
+			if cfg.OpenAtLogin && !autostart.IsEnabled(s.paths.AutostartFile) {
+				if err := autostart.SetEnabled(s.paths.AutostartFile, true); err != nil {
+					s.mu.Lock()
+					s.cfg.OpenAtLogin = false
+					s.mu.Unlock()
+				}
 			}
+			_ = config.SaveAppConfig(s.paths.ConfigFile, s.Config())
+		} else if s.Config().OpenAtLogin {
+			// Refresh the executable path in case Keyclave was upgraded or moved
+			// (e.g. a new versioned Linux AppImage or relocated macOS .app bundle).
+			_ = autostart.Sync(s.paths.AutostartFile)
 		}
-		_ = config.SaveAppConfig(s.paths.ConfigFile, s.Config())
 	}
 
 	if s.Config().ManageSSHConfig {

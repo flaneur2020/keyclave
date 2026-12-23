@@ -45,6 +45,37 @@ func TestSetEnabledAndIsEnabled(t *testing.T) {
 	}
 }
 
+func TestSyncRefreshesStaleExecutableAndRespectsDisabled(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "autostart", "keyclave.entry")
+
+	// Sync on missing file must not enable autostart.
+	if err := Sync(target); err != nil {
+		t.Fatalf("Sync missing: %v", err)
+	}
+	if IsEnabled(target) {
+		t.Fatalf("expected Sync on missing file to leave autostart disabled")
+	}
+
+	// Write a stale autostart entry pointing to an old versioned binary.
+	stale := renderEntry("/nonexistent/keyclave_0.5.0_linux_amd64.AppImage")
+	if err := writeFileAtomic(target, stale, 0o644); err != nil {
+		t.Fatalf("write stale entry: %v", err)
+	}
+	if err := Sync(target); err != nil {
+		t.Fatalf("Sync stale: %v", err)
+	}
+	updated, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatalf("ReadFile updated: %v", err)
+	}
+	if strings.Contains(string(updated), "keyclave_0.5.0") {
+		t.Fatalf("expected Sync to replace stale executable path, still got:\n%s", string(updated))
+	}
+	if !strings.Contains(string(updated), LaunchArg) {
+		t.Fatalf("expected updated entry to preserve %q, got:\n%s", LaunchArg, string(updated))
+	}
+}
+
 func TestRenderAndParseDesktopEntry(t *testing.T) {
 	entry := RenderDesktopEntry(`/home/alice/my apps/keyclave $100%`)
 	if !IsDesktopEntryEnabled([]byte(entry)) {

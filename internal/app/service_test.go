@@ -145,4 +145,30 @@ func TestServiceLifecycleIPCImportAndDoctor(t *testing.T) {
 	if !svc.RefreshAutostartState() {
 		t.Fatalf("expected RefreshAutostartState true after re-enabling")
 	}
+
+	// Simulate an upgrade where an existing autostart entry still points at an old binary.
+	staleEntry := "[Desktop Entry]\nType=Application\nName=Keyclave\nExec=\"/nonexistent/keyclave_0.5.0.AppImage\" --autostart\nX-GNOME-Autostart-enabled=true\n"
+	if err := os.WriteFile(p.AutostartFile, []byte(staleEntry), 0o644); err != nil {
+		t.Fatalf("write stale autostart entry: %v", err)
+	}
+	_ = svc.Stop()
+	svc2, err := NewService(Options{
+		Paths:    p,
+		Backends: []keystore.KeyBackend{keystore.NewMemoryBackend()},
+		Verifier: verifier,
+	})
+	if err != nil {
+		t.Fatalf("NewService reload: %v", err)
+	}
+	if err := svc2.Start(ctx); err != nil {
+		t.Fatalf("Start reload: %v", err)
+	}
+	defer svc2.Stop()
+	refreshed, err := os.ReadFile(p.AutostartFile)
+	if err != nil {
+		t.Fatalf("ReadFile refreshed autostart: %v", err)
+	}
+	if string(refreshed) == staleEntry {
+		t.Fatalf("expected Service.Start to refresh stale autostart executable path")
+	}
 }
